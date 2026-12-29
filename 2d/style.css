@@ -1,11 +1,27 @@
 :root {
-  --bg: #0b1020;
-  --panel: #131b33;
-  --border: #26345c;
-  --text: #e6ecff;
-  --muted: #8fa1d1;
-  --accent: #38bdf8;
-  --accent-hover: #7dd3fc;
+  /* Core terminal palette */
+  --bg: #050811;
+  --bg-deep: #03060c;
+  --panel: rgba(8, 16, 30, 0.86);
+  --border: #1b324f;
+  --border-bright: #2e5988;
+  --text: #d8f3ff;
+  --muted: #6f93b8;
+  --accent: #00e5ff;
+  --accent-hover: #67f0ff;
+  --accent-glow: rgba(0, 229, 255, 0.32);
+
+  /* Semantic record tokens */
+  --valid: #00ff9d;
+  --valid-soft: #8cffcf;
+  --valid-glow: rgba(0, 255, 157, 0.35);
+  --corrupt: #ff3b6b;
+  --corrupt-soft: #ff99b3;
+  --corrupt-glow: rgba(255, 59, 107, 0.38);
+  --warn: #ffb020;
+
+  /* Typography */
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
 }
 
 * {
@@ -21,7 +37,8 @@ body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
 }
 
 #app {
@@ -41,43 +58,54 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
-  background: rgba(19, 27, 51, 0.82);
-  backdrop-filter: blur(6px);
+  background: var(--panel);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 0.95rem;
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.08), inset 0 1px 0 rgba(0, 229, 255, 0.12);
+  border-radius: 6px;
+  font-size: 0.88rem;
+  text-transform: uppercase;
 }
 
 .hud-item span {
   font-weight: 700;
   color: var(--accent);
+  text-shadow: 0 0 8px var(--accent-glow);
 }
 
 button {
   cursor: pointer;
-  border: none;
-  border-radius: 6px;
-  padding: 8px 14px;
-  font-weight: 600;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 8px 16px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   background: var(--accent);
-  color: #061224;
-  transition: background 0.15s ease;
+  color: var(--bg-deep);
+  box-shadow: 0 0 14px var(--accent-glow);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 button:hover {
   background: var(--accent-hover);
+  box-shadow: 0 0 20px rgba(0, 229, 255, 0.5);
 }
 
 #btn-mute {
-  background: #1f2b4d;
+  background: rgba(12, 24, 44, 0.9);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-bright);
+  box-shadow: none;
   padding: 6px 12px;
-  font-size: 0.85rem;
+  font-size: 0.78rem;
 }
 
 #btn-mute:hover {
-  background: #2b3b66;
+  background: rgba(20, 40, 70, 0.95);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
 }
 
 #game-container {
@@ -85,8 +113,24 @@ button:hover {
   inset: 0;
   width: 100vw;
   height: 100vh;
-  background: #070b16;
+  background: var(--bg-deep);
   overflow: hidden;
+}
+
+#game-container::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0, 0, 0, 0) 0px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 12, 24, 0.22) 3px,
+      rgba(0, 0, 0, 0.22) 4px
+    );
 }
 
 #game-canvas {

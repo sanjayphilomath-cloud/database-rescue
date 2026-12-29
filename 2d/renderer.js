@@ -1,3 +1,15 @@
+const THEME = {
+  bg: "#03060c",
+  gridMinor: "rgba(0, 229, 255, 0.045)",
+  gridMajor: "rgba(0, 229, 255, 0.10)",
+  player: "#00e5ff",
+  playerBorder: "#d8f3ff",
+  valid: "#00ff9d",
+  validBorder: "#8cffcf",
+  corrupt: "#ff3b6b",
+  corruptBorder: "#ff99b3",
+};
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -34,48 +46,79 @@ export class Renderer {
     const { player, nodes, hazards } = snapshot;
 
     // Background
-    ctx.fillStyle = "#070b16";
+    ctx.fillStyle = THEME.bg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle grid
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    // Dual-scale cyber grid
+    const minorStep = 40;
+    const majorStep = 160;
     ctx.lineWidth = 1;
-    const step = 40;
+
+    ctx.strokeStyle = THEME.gridMinor;
     ctx.beginPath();
-    for (let x = step; x < width; x += step) {
+    for (let x = minorStep; x < width; x += minorStep) {
       ctx.moveTo(x, 0);
       ctx.lineTo(x, height);
     }
-    for (let y = step; y < height; y += step) {
+    for (let y = minorStep; y < height; y += minorStep) {
       ctx.moveTo(0, y);
       ctx.lineTo(width, y);
     }
     ctx.stroke();
 
-    // Hazards (placeholder obstacles)
-    ctx.fillStyle = "#ef4444";
-    for (const h of hazards) {
-      ctx.fillRect(h.x - h.width / 2, h.y - h.height / 2, h.width, h.height);
+    ctx.strokeStyle = THEME.gridMajor;
+    ctx.beginPath();
+    for (let x = majorStep; x < width; x += majorStep) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
     }
+    for (let y = majorStep; y < height; y += majorStep) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+    ctx.stroke();
 
-    // Data nodes to rescue
+    // Corrupted records / hazards
+    ctx.save();
+    ctx.shadowColor = THEME.corrupt;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = THEME.corrupt;
+    ctx.strokeStyle = THEME.corruptBorder;
+    ctx.lineWidth = 1.5;
+    for (const h of hazards) {
+      const rx = h.x - h.width / 2;
+      const ry = h.y - h.height / 2;
+      ctx.fillRect(rx, ry, h.width, h.height);
+      ctx.strokeRect(rx, ry, h.width, h.height);
+    }
+    ctx.restore();
+
+    // Valid records / data nodes to rescue
+    ctx.save();
+    ctx.shadowColor = THEME.valid;
+    ctx.shadowBlur = 14;
     for (const node of nodes) {
       if (node.rescued) continue;
       ctx.beginPath();
       ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
-      ctx.fillStyle = "#22c55e";
+      ctx.fillStyle = THEME.valid;
       ctx.fill();
-      ctx.strokeStyle = "#86efac";
+      ctx.strokeStyle = THEME.validBorder;
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+    ctx.restore();
 
     // Player
+    ctx.save();
+    ctx.shadowColor = THEME.player;
+    ctx.shadowBlur = 14;
     const half = player.size / 2;
-    ctx.fillStyle = "#38bdf8";
+    ctx.fillStyle = THEME.player;
     ctx.fillRect(player.x - half, player.y - half, player.size, player.size);
-    ctx.strokeStyle = "#e0f2fe";
+    ctx.strokeStyle = THEME.playerBorder;
     ctx.lineWidth = 2;
     ctx.strokeRect(player.x - half, player.y - half, player.size, player.size);
+    ctx.restore();
   }
 }
