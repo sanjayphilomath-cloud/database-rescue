@@ -43,7 +43,7 @@ export class Renderer {
     const { ctx } = this;
     const width = this.width || snapshot.width;
     const height = this.height || snapshot.height;
-    const { player, nodes, hazards } = snapshot;
+    const { player, records = [] } = snapshot;
 
     // Background
     ctx.fillStyle = THEME.bg;
@@ -78,36 +78,34 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // Corrupted records / hazards
-    ctx.save();
-    ctx.shadowColor = THEME.corrupt;
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = THEME.corrupt;
-    ctx.strokeStyle = THEME.corruptBorder;
-    ctx.lineWidth = 1.5;
-    for (const h of hazards) {
-      const rx = h.x - h.width / 2;
-      const ry = h.y - h.height / 2;
-      ctx.fillRect(rx, ry, h.width, h.height);
-      ctx.strokeRect(rx, ry, h.width, h.height);
-    }
-    ctx.restore();
+    // Records (valid vs. corrupted)
+    ctx.font = 'bold 11px ui-monospace, "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
 
-    // Valid records / data nodes to rescue
-    ctx.save();
-    ctx.shadowColor = THEME.valid;
-    ctx.shadowBlur = 14;
-    for (const node of nodes) {
-      if (node.rescued) continue;
+    for (const record of records) {
+      if (record.state === "rescued" || record.state === "destroyed") continue;
+
+      const isCorrupt = record.isCorrupted;
+      const color = isCorrupt ? THEME.corrupt : THEME.valid;
+      const border = isCorrupt ? THEME.corruptBorder : THEME.validBorder;
+
+      ctx.save();
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
       ctx.beginPath();
-      ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
-      ctx.fillStyle = THEME.valid;
+      ctx.arc(record.x, record.y, record.radius, 0, Math.PI * 2);
+      ctx.fillStyle = color;
       ctx.fill();
-      ctx.strokeStyle = THEME.validBorder;
+      ctx.strokeStyle = border;
       ctx.lineWidth = 2;
       ctx.stroke();
+      ctx.restore();
+
+      // Label / typing prompt
+      ctx.fillStyle = border;
+      ctx.fillText(record.prompt || record.label, record.x, record.y - record.radius - 6);
     }
-    ctx.restore();
 
     // Player
     ctx.save();

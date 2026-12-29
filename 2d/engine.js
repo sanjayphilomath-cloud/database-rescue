@@ -1,4 +1,4 @@
-import { getLevel, LEVELS } from "./levels.js";
+import { getLevel, LEVELS, RECORD_STATES } from "./levels.js";
 
 export const STATES = {
   TITLE: "title",
@@ -28,8 +28,7 @@ export class GameEngine {
     this.invulnTimer = 0;
 
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
-    this.nodes = [];
-    this.hazards = [];
+    this.records = [];
     this.loadLevel(0);
   }
 
@@ -92,8 +91,7 @@ export class GameEngine {
     const level = getLevel(index);
     this.player.x = level.spawn.x;
     this.player.y = level.spawn.y;
-    this.nodes = level.nodes.map((node) => ({ ...node, rescued: false }));
-    this.hazards = level.hazards.map((hazard) => ({ ...hazard }));
+    this.records = level.records.map((record) => ({ ...record }));
   }
 
   update(dt) {
@@ -122,40 +120,51 @@ export class GameEngine {
     this.player.x = Math.max(half, Math.min(this.width - half, this.player.x));
     this.player.y = Math.max(half, Math.min(this.height - half, this.player.y));
 
-    // Hazard collision -> lose a life / transition to LOSE
-    if (this.invulnTimer <= 0) {
-      for (const h of this.hazards) {
-        const hitX = Math.abs(this.player.x - h.x) < half + h.width / 2;
-        const hitY = Math.abs(this.player.y - h.y) < half + h.height / 2;
-        if (hitX && hitY) {
-          this.lives -= 1;
-          this.invulnTimer = 1.2;
-          this.audio?.playTone(180, 0.16, "sawtooth");
-          this.emitHud();
+    // Move records by their velocity and bounce inside viewport bounds
+    for (const record of this.records) {
+      if (record.state === RECORD_STATES.RESCUED || record.state === RECORD_STATES.DESTROYED) {
+        continue;
+      }
+      record.x += record.vx * dt;
+      record.y += record.vy * dt;
 
-          if (this.lives <= 0) {
-            this.setState(STATES.LOSE);
-            return;
+      if (record.x - record.radius < 0 || record.x + record.radius > this.width) {
+        record.vx *= -1;
+        record.x = Math.max(record.radius, Math.min(this.width - record.radius, record.x));
+      }
+      if (record.y - record.radius < 0 || record.y + record.radius > this.height) {
+        record.vy *= -1;
+        record.y = Math.max(record.radius, Math.min(this.height - record.radius, record.y));
+      }
+
+      const dist = Math.hypot(this.player.x - record.x, this.player.y - record.y);
+      if (dist < half + record.radius) {
+        if (record.isCorrupted) {
+          if (this.invulnTimer <= 0) {
+            this.lives -= 1;
+            this.invulnTimer = 1.2;
+            this.audio?.playTone(180, 0.16, "sawtooth");
+            this.emitHud();
+
+            if (this.lives <= 0) {
+              this.setState(STATES.LOSE);
+              return;
+            }
+            const level = getLevel(this.levelIndex);
+            this.player.x = level.spawn.x;
+            this.player.y = level.spawn.y;
           }
-          const level = getLevel(this.levelIndex);
-          this.player.x = level.spawn.x;
-          this.player.y = level.spawn.y;
-          break;
+        } else {
+          record.state = RECORD_STATES.RESCUED;
+          this.score += 100;
+          this.audio?.playTone(660, 0.08, "sine");
+          this.emitHud();
         }
       }
     }
 
-    for (const node of this.nodes) {
-      if (node.rescued) continue;
-      if (Math.hypot(this.player.x - node.x, this.player.y - node.y) < half + node.radius) {
-        node.rescued = true;
-        this.score += 100;
-        this.audio?.playTone(660, 0.08, "sine");
-        this.emitHud();
-      }
-    }
-
-    if (this.nodes.length > 0 && this.nodes.every((n) => n.rescued)) {
+    const validRecords = this.records.filter((r) => !r.isCorrupted);
+    if (validRecords.length > 0 && validRecords.every((r) => r.state === RECORD_STATES.RESCUED)) {
       if (this.state === STATES.PLAYING_L1 && LEVELS.length > 1) {
         this.levelIndex = 1;
         this.loadLevel(1);
@@ -184,8 +193,7 @@ export class GameEngine {
       state: this.state,
       level: this.levelIndex + 1,
       player: this.player,
-      nodes: this.nodes,
-      hazards: this.hazards,
+      records: this.records,
     };
   }
 }
