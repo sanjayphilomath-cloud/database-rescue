@@ -111,8 +111,9 @@ export class Renderer {
       }
       ctx.restore();
 
-      // Label / typing prompt
-      const promptText = record.prompt || record.label;
+      // Label / typing prompt (prefix corrupted records with purge command hint)
+      const basePrompt = record.prompt || record.label;
+      const promptText = isCorrupt ? `!${basePrompt}` : basePrompt;
       ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
       ctx.fillText(promptText, record.x, record.y - record.radius - 8);
     }

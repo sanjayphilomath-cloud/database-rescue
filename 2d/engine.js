@@ -122,23 +122,42 @@ export class GameEngine {
       return false;
     }
 
+    // Shortcut key to purge currently targeted corrupted record
+    if (key === "Tab") {
+      const target = this.records.find((r) => r.id === this.targetRecordId);
+      if (target && target.isCorrupted && target.state === RECORD_STATES.CORRUPTED) {
+        this.purgeRecord(target);
+        return true;
+      }
+      return false;
+    }
+
     if (key.length !== 1) return false;
 
     const normalized = key.toUpperCase();
     const candidate = this.typingBuffer + normalized;
-    const match = this.findMatchingRecord(candidate);
+    const { record: match, isPurge } = this.findActionMatch(candidate);
 
     if (match) {
       this.typingBuffer = candidate;
       this.targetRecordId = match.id;
-      this.audio?.playTone(760, 0.03, "square");
+      this.audio?.playTone(isPurge ? 520 : 760, 0.03, "square");
 
-      if (match.prompt.toUpperCase() === this.typingBuffer) {
-        match.state = match.isCorrupted ? RECORD_STATES.DESTROYED : RECORD_STATES.RESCUED;
-        this.score += match.isCorrupted ? 50 : 100;
-        this.audio?.playTone(match.isCorrupted ? 420 : 880, 0.1, "triangle");
-        this.clearTypingBuffer();
-        this.emitHud();
+      const expectedPrompt = isPurge
+        ? this.getPurgeCommand(match, candidate)
+        : match.prompt.toUpperCase();
+
+      if (candidate === expectedPrompt) {
+        if (match.isCorrupted) {
+          if (isPurge) {
+            this.purgeRecord(match);
+          } else {
+            // Corrupted record requires purge/quarantine command
+            this.audio?.playTone(180, 0.09, "sawtooth");
+          }
+        } else {
+          this.restoreRecord(match);
+        }
       }
       return true;
     }
@@ -148,17 +167,62 @@ export class GameEngine {
     return false;
   }
 
-  findMatchingRecord(prefix) {
-    if (!prefix) return null;
+  getPurgeCommand(record, candidate) {
+    const label = record.prompt.toUpperCase();
+    if (candidate.startsWith("!")) return `!${label}`;
+    if (candidate.startsWith("?")) return `?${label}`;
+    if (candidate.startsWith("PURGE ")) return `PURGE ${label}`;
+    return `!${label}`;
+  }
+
+  restoreRecord(record) {
+    record.state = RECORD_STATES.RESCUED;
+    record.integrity = 100;
+    this.score += 100;
+    this.audio?.playTone(880, 0.1, "triangle");
+    this.clearTypingBuffer();
+    this.emitHud();
+  }
+
+  purgeRecord(record) {
+    record.state = RECORD_STATES.DESTROYED;
+    record.integrity = 0;
+    this.score += 75;
+    this.audio?.playTone(420, 0.11, "sawtooth");
+    this.clearTypingBuffer();
+    this.emitHud();
+  }
+
+  findActionMatch(prefix) {
+    if (!prefix) return { record: null, isPurge: false };
     const upper = prefix.toUpperCase();
-    return (
-      this.records.find(
-        (r) =>
-          r.state !== RECORD_STATES.RESCUED &&
-          r.state !== RECORD_STATES.DESTROYED &&
-          r.prompt.toUpperCase().startsWith(upper)
-      ) ?? null
+
+    const isPurgePrefix =
+      upper.startsWith("!") || upper.startsWith("?") || "PURGE ".startsWith(upper) || upper.startsWith("PURGE ");
+
+    const active = this.records.filter(
+      (r) => r.state !== RECORD_STATES.RESCUED && r.state !== RECORD_STATES.DESTROYED
     );
+
+    if (isPurgePrefix) {
+      const stripped = upper.startsWith("PURGE ")
+        ? upper.slice(6)
+        : upper.startsWith("!") || upper.startsWith("?")
+          ? upper.slice(1)
+          : "";
+      const corrupted = active.filter((r) => r.isCorrupted);
+      const match = stripped
+        ? corrupted.find((r) => r.prompt.toUpperCase().startsWith(stripped))
+        : corrupted[0];
+      return { record: match ?? null, isPurge: true };
+    }
+
+    const match = active.find((r) => !r.isCorrupted && r.prompt.toUpperCase().startsWith(upper));
+    return { record: match ?? null, isPurge: false };
+  }
+
+  findMatchingRecord(prefix) {
+    return this.findActionMatch(prefix).record;
   }
 
   updateTargetRecord() {
