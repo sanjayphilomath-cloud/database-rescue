@@ -235,6 +235,87 @@ btnMute.addEventListener("click", () => {
 // Sync initial HUD values
 engine.emitHud();
 
+// Toggleable verification harness (enable via ?debug=1 or __DB_RESCUE_DEBUG__.enable())
+const debugParams = new URLSearchParams(window.location.search);
+const debugHook = {
+  enabled: debugParams.get("debug") === "1",
+  enable() {
+    this.enabled = true;
+    return this.inspect();
+  },
+  disable() {
+    this.enabled = false;
+  },
+  toggle() {
+    this.enabled = !this.enabled;
+    return this.enabled;
+  },
+  inspect() {
+    if (!this.enabled) return { enabled: false };
+    return {
+      enabled: true,
+      state: engine.state,
+      stats: engine.getStats(),
+      snapshot: engine.getSnapshot(),
+    };
+  },
+  spawnEdgeRecord({ isCorrupted = false, decoy = false, edge = "left", label } = {}) {
+    if (!this.enabled) return null;
+    const radius = isCorrupted ? 18 : 16;
+    const w = engine.width || 800;
+    const h = engine.height || 500;
+    const pos = {
+      left: { x: radius + 4, y: h * 0.5, vx: 45, vy: 0 },
+      right: { x: w - radius - 4, y: h * 0.5, vx: -45, vy: 0 },
+      top: { x: w * 0.5, y: radius + 84, vx: 0, vy: 45 },
+      bottom: { x: w * 0.5, y: h - radius - 56, vx: 0, vy: -45 },
+    }[edge] ?? { x: radius + 4, y: h * 0.5, vx: 45, vy: 0 };
+
+    const prompt = label || (isCorrupted ? (decoy ? "SCHEMX" : "DROP") : "VERIFY");
+    const rec = {
+      id: `dbg-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      label: prompt,
+      prompt,
+      isCorrupted,
+      decoy,
+      integrity: isCorrupted ? 20 : 100,
+      radius,
+      state: isCorrupted ? "corrupted" : "active",
+      ...pos,
+    };
+    engine.records.push(rec);
+    return rec;
+  },
+  simulateL1Complete() {
+    if (!this.enabled) return null;
+    engine.restart();
+    for (const r of engine.records) {
+      if (!r.isCorrupted && r.state !== "rescued") {
+        engine.restoreRecord(r);
+      }
+    }
+    engine.update(1 / 60);
+    return this.inspect();
+  },
+  simulateL2Complete() {
+    if (!this.enabled) return null;
+    engine.levelIndex = 1;
+    engine.loadLevel(1);
+    engine.setState(STATES.PLAYING_L2);
+    while (engine.rescuedCount < 8) {
+      const valid = engine.records.find((r) => !r.isCorrupted && r.state !== "rescued");
+      if (valid) {
+        engine.restoreRecord(valid);
+      } else {
+        engine.rescuedCount += 1;
+      }
+    }
+    engine.update(1 / 60);
+    return this.inspect();
+  },
+};
+window.__DB_RESCUE_DEBUG__ = debugHook;
+
 window.addEventListener("keydown", (event) => {
   if (isComposing || event.isComposing || event.key === "Process" || event.keyCode === 229) {
     return;
