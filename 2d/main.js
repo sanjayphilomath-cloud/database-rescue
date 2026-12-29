@@ -1,4 +1,4 @@
-import { GameEngine } from "./engine.js";
+import { GameEngine, STATES } from "./engine.js";
 import { Renderer } from "./renderer.js";
 import { AudioManager } from "./audio.js";
 
@@ -24,23 +24,48 @@ const engine = new GameEngine({
     hudLives.textContent = String(lives);
   },
   onStateChange: (state) => {
-    if (state === "playing") {
-      overlay.classList.add("hidden");
-    } else if (state === "paused") {
-      overlayTitle.textContent = "Paused";
-      overlaySubtitle.textContent = "Press P or click Resume to continue";
-      btnStart.textContent = "Resume";
-      overlay.classList.remove("hidden");
-    } else if (state === "gameover") {
-      overlayTitle.textContent = "Game Over";
-      overlaySubtitle.textContent = "Press Start or Enter to try again";
-      btnStart.textContent = "Restart";
-      overlay.classList.remove("hidden");
-    } else {
-      overlayTitle.textContent = "Database Rescue";
-      overlaySubtitle.textContent = "Press Start or Enter to begin";
-      btnStart.textContent = "Start Game";
-      overlay.classList.remove("hidden");
+    switch (state) {
+      case STATES.PLAYING_L1:
+      case STATES.PLAYING_L2:
+        overlay.classList.add("hidden");
+        break;
+      case STATES.LEVEL_1_INTRO:
+        overlayTitle.textContent = "Level 1: Sector 01";
+        overlaySubtitle.textContent = "Rescue all valid data nodes. Avoid corrupted blocks.";
+        btnStart.textContent = "Begin Level 1";
+        overlay.classList.remove("hidden");
+        break;
+      case STATES.LEVEL_2_INTRO:
+        overlayTitle.textContent = "Level 2: Sector 02";
+        overlaySubtitle.textContent = "Firewall density increased. Press Enter to deploy.";
+        btnStart.textContent = "Begin Level 2";
+        overlay.classList.remove("hidden");
+        break;
+      case STATES.PAUSED:
+        overlayTitle.textContent = "Paused";
+        overlaySubtitle.textContent = "Press P / Esc or click Resume to continue";
+        btnStart.textContent = "Resume";
+        overlay.classList.remove("hidden");
+        break;
+      case STATES.WIN:
+        overlayTitle.textContent = "System Restored";
+        overlaySubtitle.textContent = "All records rescued! Press Enter to play again.";
+        btnStart.textContent = "Play Again";
+        overlay.classList.remove("hidden");
+        break;
+      case STATES.LOSE:
+        overlayTitle.textContent = "Database Corrupted";
+        overlaySubtitle.textContent = "Signal lost. Press Enter to retry.";
+        btnStart.textContent = "Retry";
+        overlay.classList.remove("hidden");
+        break;
+      case STATES.TITLE:
+      default:
+        overlayTitle.textContent = "Database Rescue";
+        overlaySubtitle.textContent = "Press Start or Enter to begin";
+        btnStart.textContent = "Start Game";
+        overlay.classList.remove("hidden");
+        break;
     }
   },
 });
@@ -53,14 +78,18 @@ function handleResize() {
 window.addEventListener("resize", handleResize);
 handleResize();
 
-btnStart.addEventListener("click", () => {
+function handlePrimaryAction() {
   audio.unlock();
-  if (engine.state === "paused") {
+  if (engine.state === STATES.PAUSED) {
     engine.togglePause();
+  } else if (engine.state === STATES.LEVEL_1_INTRO || engine.state === STATES.LEVEL_2_INTRO) {
+    engine.confirmIntro();
   } else {
     engine.start();
   }
-});
+}
+
+btnStart.addEventListener("click", handlePrimaryAction);
 
 btnMute.addEventListener("click", () => {
   const muted = audio.toggleMute();
@@ -68,9 +97,8 @@ btnMute.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && (engine.state === "menu" || engine.state === "gameover")) {
-    audio.unlock();
-    engine.start();
+  if (event.key === "Enter" && !engine.isPlaying() && engine.state !== STATES.PAUSED) {
+    handlePrimaryAction();
     return;
   }
   if (event.key === "p" || event.key === "P" || event.key === "Escape") {

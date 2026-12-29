@@ -1,5 +1,16 @@
 import { getLevel, LEVELS } from "./levels.js";
 
+export const STATES = {
+  TITLE: "title",
+  LEVEL_1_INTRO: "level_1_intro",
+  PLAYING_L1: "playing_L1",
+  LEVEL_2_INTRO: "level_2_intro",
+  PLAYING_L2: "playing_L2",
+  PAUSED: "paused",
+  WIN: "win",
+  LOSE: "lose",
+};
+
 export class GameEngine {
   constructor({ width, height, audio, onHudUpdate, onStateChange }) {
     this.width = width;
@@ -9,10 +20,12 @@ export class GameEngine {
     this.onStateChange = onStateChange ?? (() => {});
 
     this.keys = new Set();
-    this.state = "menu"; // "menu" | "playing" | "paused" | "gameover"
+    this.state = STATES.TITLE;
+    this.previousPlayingState = STATES.PLAYING_L1;
     this.levelIndex = 0;
     this.score = 0;
     this.lives = 3;
+    this.invulnTimer = 0;
 
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
     this.nodes = [];
@@ -20,21 +33,37 @@ export class GameEngine {
     this.loadLevel(0);
   }
 
+  isPlaying() {
+    return this.state === STATES.PLAYING_L1 || this.state === STATES.PLAYING_L2;
+  }
+
   start() {
     this.score = 0;
     this.lives = 3;
     this.levelIndex = 0;
+    this.invulnTimer = 0;
     this.loadLevel(0);
-    this.setState("playing");
+    this.setState(STATES.LEVEL_1_INTRO);
     this.emitHud();
     this.audio?.playTone(520, 0.08, "triangle");
   }
 
+  confirmIntro() {
+    if (this.state === STATES.LEVEL_1_INTRO) {
+      this.setState(STATES.PLAYING_L1);
+      this.audio?.playTone(620, 0.08, "triangle");
+    } else if (this.state === STATES.LEVEL_2_INTRO) {
+      this.setState(STATES.PLAYING_L2);
+      this.audio?.playTone(620, 0.08, "triangle");
+    }
+  }
+
   togglePause() {
-    if (this.state === "playing") {
-      this.setState("paused");
-    } else if (this.state === "paused") {
-      this.setState("playing");
+    if (this.isPlaying()) {
+      this.previousPlayingState = this.state;
+      this.setState(STATES.PAUSED);
+    } else if (this.state === STATES.PAUSED) {
+      this.setState(this.previousPlayingState);
     }
   }
 
@@ -68,8 +97,12 @@ export class GameEngine {
   }
 
   update(dt) {
-    if (this.state !== "playing") {
+    if (!this.isPlaying()) {
       return;
+    }
+
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     }
 
     let dx = 0;
@@ -89,6 +122,29 @@ export class GameEngine {
     this.player.x = Math.max(half, Math.min(this.width - half, this.player.x));
     this.player.y = Math.max(half, Math.min(this.height - half, this.player.y));
 
+    // Hazard collision -> lose a life / transition to LOSE
+    if (this.invulnTimer <= 0) {
+      for (const h of this.hazards) {
+        const hitX = Math.abs(this.player.x - h.x) < half + h.width / 2;
+        const hitY = Math.abs(this.player.y - h.y) < half + h.height / 2;
+        if (hitX && hitY) {
+          this.lives -= 1;
+          this.invulnTimer = 1.2;
+          this.audio?.playTone(180, 0.16, "sawtooth");
+          this.emitHud();
+
+          if (this.lives <= 0) {
+            this.setState(STATES.LOSE);
+            return;
+          }
+          const level = getLevel(this.levelIndex);
+          this.player.x = level.spawn.x;
+          this.player.y = level.spawn.y;
+          break;
+        }
+      }
+    }
+
     for (const node of this.nodes) {
       if (node.rescued) continue;
       if (Math.hypot(this.player.x - node.x, this.player.y - node.y) < half + node.radius) {
@@ -100,10 +156,16 @@ export class GameEngine {
     }
 
     if (this.nodes.length > 0 && this.nodes.every((n) => n.rescued)) {
-      this.levelIndex = (this.levelIndex + 1) % LEVELS.length;
-      this.loadLevel(this.levelIndex);
-      this.audio?.playTone(880, 0.12, "triangle");
-      this.emitHud();
+      if (this.state === STATES.PLAYING_L1 && LEVELS.length > 1) {
+        this.levelIndex = 1;
+        this.loadLevel(1);
+        this.setState(STATES.LEVEL_2_INTRO);
+        this.audio?.playTone(880, 0.12, "triangle");
+        this.emitHud();
+      } else {
+        this.setState(STATES.WIN);
+        this.audio?.playTone(1040, 0.18, "triangle");
+      }
     }
   }
 
