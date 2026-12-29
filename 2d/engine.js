@@ -994,38 +994,54 @@ export class GameEngine {
       }
     }
 
-    // Update packet projectiles and resolve collisions
+    // Update packet projectiles with 2x substepping to prevent tunneling through thin gates/walls
     for (let i = this.packets.length - 1; i >= 0; i--) {
       const p = this.packets[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      let removed = false;
+      const substeps = 2;
+      const subDt = dt / substeps;
 
-      if (p.x < 0 || p.x > this.width || p.y < 0 || p.y > this.height) {
-        this.packets.splice(i, 1);
-        continue;
-      }
+      for (let s = 0; s < substeps; s++) {
+        p.x += p.vx * subDt;
+        p.y += p.vy * subDt;
 
-      if (this.firewalls.some((fw) => !fw.isOpen && circleRectOverlap(p, fw))) {
-        this.spawnSparks(p.x, p.y, { count: 7, color: "#ffb020", speed: 120, life: 0.25, size: 2 });
-        this.packets.splice(i, 1);
-        this.audio?.playTone(260, 0.05, "square");
-        continue;
-      }
+        if (p.x < 0 || p.x > this.width || p.y < 0 || p.y > this.height) {
+          this.packets.splice(i, 1);
+          removed = true;
+          break;
+        }
 
-      const hitRecord = this.records.find(
-        (r) =>
-          r.state !== RECORD_STATES.RESCUED &&
-          r.state !== RECORD_STATES.DESTROYED &&
-          circlesOverlap(p, r)
-      );
-      if (hitRecord) {
-        this.packets.splice(i, 1);
-        if (hitRecord.isCorrupted) {
-          this.purgeRecord(hitRecord);
-        } else {
-          this.restoreRecord(hitRecord);
+        if (this.firewalls.some((fw) => !fw.isOpen && circleRectOverlap(p, fw))) {
+          this.spawnSparks(p.x, p.y, { count: 7, color: "#ffb020", speed: 120, life: 0.25, size: 2 });
+          this.packets.splice(i, 1);
+          this.audio?.playTone(260, 0.05, "square");
+          removed = true;
+          break;
+        }
+
+        const hitRecord = this.records.find(
+          (r) =>
+            r.state !== RECORD_STATES.RESCUED &&
+            r.state !== RECORD_STATES.DESTROYED &&
+            circlesOverlap(p, r)
+        );
+        if (hitRecord) {
+          this.packets.splice(i, 1);
+          if (hitRecord.isCorrupted) {
+            this.purgeRecord(hitRecord);
+          } else {
+            this.restoreRecord(hitRecord);
+          }
+          removed = true;
+          break;
         }
       }
+      if (removed) continue;
+    }
+
+    // Prevent target-lock desync if targeted record was resolved externally
+    if (this.targetRecordId && !this.getActiveTargetInfo()) {
+      this.clearTypingBuffer();
     }
 
     const validRecords = this.records.filter((r) => !r.isCorrupted);

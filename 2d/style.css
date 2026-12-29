@@ -355,3 +355,22 @@ button:focus-visible {
   border: 1px solid var(--border-bright);
   border-radius: 3px;
 }
+
+@media (max-width: 720px) {
+  #hud {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    padding: 8px 10px;
+    font-size: 0.72rem;
+    gap: 6px 10px;
+  }
+
+  .hud-group {
+    gap: 6px 10px;
+  }
+
+  .hud-bar {
+    width: 48px;
+  }
+}
