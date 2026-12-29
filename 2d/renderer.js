@@ -43,7 +43,23 @@ export class Renderer {
     const { ctx } = this;
     const width = this.width || snapshot.width;
     const height = this.height || snapshot.height;
-    const { player, records = [], typingBuffer = "", targetRecordId = null } = snapshot;
+    const {
+      player,
+      records = [],
+      typingBuffer = "",
+      targetRecordId = null,
+      flashTimer = 0,
+      flashColor = "#ff3b6b",
+      shakeTimer = 0,
+      feedbackText = "",
+      feedbackTimer = 0,
+    } = snapshot;
+
+    ctx.save();
+    if (shakeTimer > 0) {
+      const mag = shakeTimer * 24;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
 
     // Background
     ctx.fillStyle = THEME.bg;
@@ -155,5 +171,30 @@ export class Renderer {
     ctx.lineWidth = 2;
     ctx.strokeRect(player.x - half, player.y - half, player.size, player.size);
     ctx.restore();
+
+    ctx.restore(); // end shake transform
+
+    // Penalty screen flash
+    if (flashTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.32, flashTimer * 1.1);
+      ctx.fillStyle = flashColor;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
+    // Floating penalty feedback banner
+    if (feedbackTimer > 0 && feedbackText) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, feedbackTimer * 1.5);
+      ctx.font = 'bold 14px ui-monospace, "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = THEME.corruptBorder;
+      ctx.shadowColor = THEME.corrupt;
+      ctx.shadowBlur = 10;
+      ctx.fillText(feedbackText, width / 2, 66);
+      ctx.restore();
+    }
   }
 }

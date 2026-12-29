@@ -25,7 +25,13 @@ export class GameEngine {
     this.levelIndex = 0;
     this.score = 0;
     this.lives = 3;
+    this.systemIntegrity = 100;
     this.invulnTimer = 0;
+    this.flashTimer = 0;
+    this.flashColor = "#ff3b6b";
+    this.shakeTimer = 0;
+    this.feedbackText = "";
+    this.feedbackTimer = 0;
 
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
     this.records = [];
@@ -41,8 +47,13 @@ export class GameEngine {
   start() {
     this.score = 0;
     this.lives = 3;
+    this.systemIntegrity = 100;
     this.levelIndex = 0;
     this.invulnTimer = 0;
+    this.flashTimer = 0;
+    this.shakeTimer = 0;
+    this.feedbackText = "";
+    this.feedbackTimer = 0;
     this.loadLevel(0);
     this.setState(STATES.LEVEL_1_INTRO);
     this.emitHud();
@@ -152,8 +163,13 @@ export class GameEngine {
           if (isPurge) {
             this.purgeRecord(match);
           } else {
-            // Corrupted record requires purge/quarantine command
-            this.audio?.playTone(180, 0.09, "sawtooth");
+            // Penalty for attempting to restore a corrupted record
+            this.applyPenalty({
+              scoreLoss: 50,
+              integrityLoss: 20,
+              message: "CORRUPT RESTORE! -50 PTS / -20% INT",
+            });
+            this.clearTypingBuffer();
           }
         } else {
           this.restoreRecord(match);
@@ -162,9 +178,29 @@ export class GameEngine {
       return true;
     }
 
-    // Mismatch feedback
-    this.audio?.playTone(210, 0.05, "sawtooth");
+    // Wrong keystroke penalty
+    this.applyPenalty({
+      scoreLoss: 10,
+      integrityLoss: 4,
+      message: "WRONG KEY! -10 PTS / -4% INT",
+    });
     return false;
+  }
+
+  applyPenalty({ scoreLoss = 0, integrityLoss = 0, message = "PENALTY" }) {
+    this.score = Math.max(0, this.score - scoreLoss);
+    this.systemIntegrity = Math.max(0, this.systemIntegrity - integrityLoss);
+    this.flashTimer = 0.28;
+    this.flashColor = "#ff3b6b";
+    this.shakeTimer = 0.2;
+    this.feedbackText = message;
+    this.feedbackTimer = 1.1;
+    this.audio?.playTone(170, 0.14, "sawtooth");
+    this.emitHud();
+
+    if (this.systemIntegrity <= 0) {
+      this.setState(STATES.LOSE);
+    }
   }
 
   getPurgeCommand(record, candidate) {
@@ -238,6 +274,16 @@ export class GameEngine {
     if (this.invulnTimer > 0) {
       this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     }
+    if (this.flashTimer > 0) {
+      this.flashTimer = Math.max(0, this.flashTimer - dt);
+    }
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
+    if (this.feedbackTimer > 0) {
+      this.feedbackTimer = Math.max(0, this.feedbackTimer - dt);
+      if (this.feedbackTimer === 0) this.feedbackText = "";
+    }
 
     let dx = 0;
     let dy = 0;
@@ -263,6 +309,25 @@ export class GameEngine {
       }
       record.x += record.vx * dt;
       record.y += record.vy * dt;
+
+      // Valid records slowly decay; expiring triggers a hard-difficulty penalty
+      if (!record.isCorrupted) {
+        const decayRate = this.state === STATES.PLAYING_L2 ? 5.5 : 3.5;
+        record.integrity = Math.max(0, record.integrity - decayRate * dt);
+        if (record.integrity <= 0) {
+          record.state = RECORD_STATES.DESTROYED;
+          if (this.targetRecordId === record.id) {
+            this.clearTypingBuffer();
+          }
+          this.applyPenalty({
+            scoreLoss: 40,
+            integrityLoss: 15,
+            message: `${record.label} EXPIRED! -40 PTS / -15% INT`,
+          });
+          if (this.state === STATES.LOSE) return;
+          continue;
+        }
+      }
 
       if (record.x - record.radius < 0 || record.x + record.radius > this.width) {
         record.vx *= -1;
@@ -328,6 +393,12 @@ export class GameEngine {
       height: this.height,
       state: this.state,
       level: this.levelIndex + 1,
+      systemIntegrity: this.systemIntegrity,
+      flashTimer: this.flashTimer,
+      flashColor: this.flashColor,
+      shakeTimer: this.shakeTimer,
+      feedbackText: this.feedbackText,
+      feedbackTimer: this.feedbackTimer,
       player: this.player,
       records: this.records,
       typingBuffer: this.typingBuffer,
