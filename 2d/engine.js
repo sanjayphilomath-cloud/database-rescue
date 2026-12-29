@@ -52,6 +52,14 @@ export class GameEngine {
     this.levelIndex = 0;
     this.score = 0;
     this.combo = 0;
+    this.maxCombo = 0;
+    this.totalRestored = 0;
+    this.totalPurged = 0;
+    this.correctKeystrokes = 0;
+    this.wrongKeystrokes = 0;
+    this.runTime = 0;
+    this.l1Summary = null;
+    this.failureReason = "";
     this.lives = 3;
     this.systemIntegrity = 100;
     this.levelDuration = 60;
@@ -85,9 +93,17 @@ export class GameEngine {
     return this.state === STATES.PLAYING_L1 || this.state === STATES.PLAYING_L2;
   }
 
-  start() {
+  resetRunState() {
     this.score = 0;
     this.combo = 0;
+    this.maxCombo = 0;
+    this.totalRestored = 0;
+    this.totalPurged = 0;
+    this.correctKeystrokes = 0;
+    this.wrongKeystrokes = 0;
+    this.runTime = 0;
+    this.l1Summary = null;
+    this.failureReason = "";
     this.lives = 3;
     this.systemIntegrity = 100;
     this.levelIndex = 0;
@@ -96,10 +112,59 @@ export class GameEngine {
     this.shakeTimer = 0;
     this.feedbackText = "";
     this.feedbackTimer = 0;
+    this.keys.clear();
     this.loadLevel(0);
+  }
+
+  start() {
+    this.resetRunState();
     this.setState(STATES.LEVEL_1_INTRO);
     this.emitHud();
     this.audio?.playTone(520, 0.08, "triangle");
+  }
+
+  /** Instant restart straight into active Level 1 play (skips intro screen) */
+  restart() {
+    this.resetRunState();
+    this.setState(STATES.PLAYING_L1);
+    this.emitHud();
+    this.audio?.playTone(620, 0.08, "triangle");
+  }
+
+  failRun(reason) {
+    this.failureReason = reason;
+    this.feedbackText = reason;
+    this.feedbackTimer = 1.6;
+    this.audio?.playTone(150, 0.25, "sawtooth");
+    this.emitHud();
+    this.setState(STATES.LOSE);
+  }
+
+  getStats() {
+    const level = getLevel(this.levelIndex);
+    const totalKeys = this.correctKeystrokes + this.wrongKeystrokes;
+    const accuracy = totalKeys > 0 ? Math.round((this.correctKeystrokes / totalKeys) * 100) : 100;
+    return {
+      score: this.score,
+      level: this.levelIndex + 1,
+      totalLevels: LEVELS.length,
+      levelName: level.name,
+      rescuedCount: this.rescuedCount,
+      targetRescues: level.targetRescues ?? null,
+      minIntegrityToAdvance: level.minIntegrityToAdvance ?? 1,
+      totalRestored: this.totalRestored,
+      totalPurged: this.totalPurged,
+      maxCombo: this.maxCombo,
+      correctKeystrokes: this.correctKeystrokes,
+      wrongKeystrokes: this.wrongKeystrokes,
+      accuracy,
+      integrity: Math.round(this.systemIntegrity),
+      lives: this.lives,
+      runTime: this.runTime,
+      timeLeft: Math.ceil(this.timeLeft),
+      failureReason: this.failureReason,
+      l1Summary: this.l1Summary,
+    };
   }
 
   confirmIntro() {
@@ -131,7 +196,7 @@ export class GameEngine {
 
   setState(nextState) {
     this.state = nextState;
-    this.onStateChange(nextState);
+    this.onStateChange(nextState, this.getStats());
   }
 
   setKey(code, pressed) {
@@ -405,6 +470,7 @@ export class GameEngine {
     const { record: match, isPurge } = this.findActionMatch(candidate);
 
     if (match) {
+      this.correctKeystrokes += 1;
       this.typingBuffer = candidate;
       this.targetRecordId = match.id;
       this.audio?.playTone(isPurge ? 520 : 760, 0.03, "square");
@@ -434,6 +500,7 @@ export class GameEngine {
               scoreLoss: pen.score,
               integrityLoss: pen.integrity,
               message: `CORRUPT RESTORE! -${pen.score} PTS / -${pen.integrity}% INT`,
+              reason: `System integrity collapsed to 0% after attempting to restore corrupted record "${match.label}".`,
             });
             this.clearTypingBuffer();
           }
@@ -445,6 +512,7 @@ export class GameEngine {
     }
 
     // Wrong keystroke penalty
+    this.wrongKeystrokes += 1;
     const pen = getLevel(this.levelIndex).penalties?.wrongKey ?? { score: 10, integrity: 4 };
     const anchor = this.records.find((r) => r.id === this.targetRecordId) ?? this.player;
     this.spawnGlitchBurst(anchor.x, anchor.y, { count: 8, color: "#ff3b6b" });
@@ -453,11 +521,12 @@ export class GameEngine {
       scoreLoss: pen.score,
       integrityLoss: pen.integrity,
       message: `WRONG KEY! -${pen.score} PTS / -${pen.integrity}% INT`,
+      reason: `System integrity dropped to 0% after ${this.wrongKeystrokes} wrong keystroke${this.wrongKeystrokes === 1 ? "" : "s"}.`,
     });
     return false;
   }
 
-  applyPenalty({ scoreLoss = 0, integrityLoss = 0, message = "PENALTY" }) {
+  applyPenalty({ scoreLoss = 0, integrityLoss = 0, message = "PENALTY", reason = "" }) {
     this.score = Math.max(0, this.score - scoreLoss);
     this.combo = 0;
     this.systemIntegrity = Math.max(0, this.systemIntegrity - integrityLoss);
@@ -470,7 +539,7 @@ export class GameEngine {
     this.emitHud();
 
     if (this.systemIntegrity <= 0) {
-      this.setState(STATES.LOSE);
+      this.failRun(reason || "System integrity reached 0%.");
     }
   }
 
@@ -486,7 +555,9 @@ export class GameEngine {
     record.state = RECORD_STATES.RESCUED;
     record.integrity = 100;
     this.rescuedCount += 1;
+    this.totalRestored += 1;
     this.combo += 1;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const mult = this.getComboMultiplier();
     const gain = 100 * mult;
     this.score += gain;
@@ -517,7 +588,9 @@ export class GameEngine {
   purgeRecord(record) {
     record.state = RECORD_STATES.DESTROYED;
     record.integrity = 0;
+    this.totalPurged += 1;
     this.combo += 1;
+    if (this.combo > this.maxCombo) this.maxCombo = this.combo;
     const mult = this.getComboMultiplier();
     const gain = 75 * mult;
     this.score += gain;
@@ -580,6 +653,7 @@ export class GameEngine {
     }
 
     this.time += dt;
+    this.runTime += dt;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     const levelCfg = getLevel(this.levelIndex);
     const currentSecond = Math.ceil(this.timeLeft);
@@ -588,11 +662,10 @@ export class GameEngine {
       this.emitHud();
     }
     if (this.timeLeft <= 0) {
-      this.feedbackText = "TIME EXPIRED!";
-      this.feedbackTimer = 1.4;
-      this.audio?.playTone(150, 0.25, "sawtooth");
-      this.emitHud();
-      this.setState(STATES.LOSE);
+      const target = levelCfg.targetRescues ?? this.records.filter((r) => !r.isCorrupted).length;
+      this.failRun(
+        `Countdown expired in ${levelCfg.name} (${this.rescuedCount}/${target} valid records restored).`
+      );
       return;
     }
 
@@ -742,8 +815,23 @@ export class GameEngine {
             scoreLoss: pen.score,
             integrityLoss: pen.integrity,
             message: `${record.label} EXPIRED! -${pen.score} PTS / -${pen.integrity}% INT`,
+            reason: `System integrity collapsed to 0% after valid record "${record.label}" expired.`,
           });
           if (this.state === STATES.LOSE) return;
+          if (!levelCfg.spawnConfig && levelCfg.targetRescues) {
+            const remainingValid = this.records.filter(
+              (r) =>
+                !r.isCorrupted &&
+                r.state !== RECORD_STATES.RESCUED &&
+                r.state !== RECORD_STATES.DESTROYED
+            ).length;
+            if (this.rescuedCount + remainingValid < levelCfg.targetRescues) {
+              this.failRun(
+                `Quota unreachable in ${levelCfg.name}: ${this.rescuedCount}/${levelCfg.targetRescues} restored ("${record.label}" expired).`
+              );
+              return;
+            }
+          }
           continue;
         }
       }
@@ -791,7 +879,9 @@ export class GameEngine {
             this.emitHud();
 
             if (this.lives <= 0) {
-              this.setState(STATES.LOSE);
+              this.failRun(
+                `All lives depleted by corrupted record collisions in ${levelCfg.name} (hit by "${record.label}").`
+              );
               return;
             }
             const level = getLevel(this.levelIndex);
@@ -873,13 +963,30 @@ export class GameEngine {
       ? this.rescuedCount >= levelCfg.targetRescues
       : validRecords.length > 0 && validRecords.every((r) => r.state === RECORD_STATES.RESCUED);
     if (levelComplete) {
+      const minInt = levelCfg.minIntegrityToAdvance ?? 1;
+      if (this.systemIntegrity < minInt) {
+        const nextGoal =
+          this.state === STATES.PLAYING_L1 ? "Level 2 (Shifting Core)" : "system recovery";
+        this.failRun(
+          `Integrity below ${minInt}% threshold required for ${nextGoal} (${Math.round(this.systemIntegrity)}% remaining).`
+        );
+        return;
+      }
+
       if (this.state === STATES.PLAYING_L1 && LEVELS.length > 1) {
+        this.l1Summary = {
+          rescued: this.rescuedCount,
+          quota: levelCfg.targetRescues ?? validRecords.length,
+          integrity: Math.round(this.systemIntegrity),
+          minIntegrity: minInt,
+        };
         this.levelIndex = 1;
         this.loadLevel(1);
         this.setState(STATES.LEVEL_2_INTRO);
         this.audio?.playTone(880, 0.12, "triangle");
         this.emitHud();
       } else {
+        this.failureReason = "";
         this.setState(STATES.WIN);
         this.audio?.playTone(1040, 0.18, "triangle");
       }

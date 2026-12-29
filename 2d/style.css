@@ -231,7 +231,88 @@ button:hover {
 
 #overlay-subtitle {
   color: var(--muted);
-  font-size: 1rem;
+  font-size: 0.96rem;
+  max-width: 600px;
+  line-height: 1.45;
+}
+
+.overlay-reason {
+  max-width: 560px;
+  padding: 10px 16px;
+  border: 1px solid var(--corrupt);
+  background: rgba(255, 59, 107, 0.14);
+  color: var(--corrupt-soft);
+  border-radius: 6px;
+  font-size: 0.9rem;
+  box-shadow: 0 0 14px var(--corrupt-glow);
+}
+
+.overlay-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(120px, 1fr));
+  gap: 10px;
+  width: min(92vw, 520px);
+  padding: 14px;
+  background: rgba(8, 16, 30, 0.9);
+  border: 1px solid var(--border-bright);
+  border-radius: 8px;
+  box-shadow: 0 0 20px rgba(0, 229, 255, 0.1);
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(3, 6, 12, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.stat-label {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.stat-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.stat-value.good {
+  color: var(--valid);
+}
+
+.stat-value.bad {
+  color: var(--corrupt);
+}
+
+.overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.btn-secondary {
+  background: rgba(12, 24, 44, 0.92);
+  color: var(--text);
+  border: 1px solid var(--border-bright);
+  box-shadow: none;
+}
+
+.btn-secondary:hover {
+  background: rgba(20, 40, 70, 0.95);
+  border-color: var(--accent);
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+
+.hidden {
+  display: none !important;
 }
 
 #controls-hint {

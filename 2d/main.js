@@ -14,9 +14,38 @@ const hudTarget = document.getElementById("hud-target");
 const overlay = document.getElementById("overlay");
 const overlayTitle = document.getElementById("overlay-title");
 const overlaySubtitle = document.getElementById("overlay-subtitle");
+const overlayReason = document.getElementById("overlay-reason");
+const overlayStats = document.getElementById("overlay-stats");
 const btnStart = document.getElementById("btn-start");
+const btnOverlayRestart = document.getElementById("btn-overlay-restart");
 const btnRestart = document.getElementById("btn-restart");
 const btnMute = document.getElementById("btn-mute");
+
+function renderStats(stats, isWin) {
+  const items = [
+    { label: "Final Score", value: String(stats.score), cls: isWin ? "good" : "" },
+    { label: "Restored / Purged", value: `${stats.totalRestored} / ${stats.totalPurged}`, cls: "good" },
+    { label: "Max Combo", value: `${stats.maxCombo}`, cls: stats.maxCombo >= 3 ? "good" : "" },
+    { label: "Accuracy", value: `${stats.accuracy}%`, cls: stats.accuracy >= 85 ? "good" : stats.accuracy < 60 ? "bad" : "" },
+    { label: "Integrity / Lives", value: `${stats.integrity}% · ${stats.lives}`, cls: stats.integrity >= 50 ? "good" : "bad" },
+    { label: "Run Time", value: formatTimer(stats.runTime), cls: "" },
+  ];
+  overlayStats.innerHTML = items
+    .map(
+      (item) =>
+        `<div class="stat-card"><span class="stat-label">${item.label}</span><span class="stat-value ${item.cls}">${item.value}</span></div>`
+    )
+    .join("");
+  overlayStats.classList.remove("hidden");
+}
+
+function clearOverlayExtras() {
+  overlayReason.textContent = "";
+  overlayReason.classList.add("hidden");
+  overlayStats.innerHTML = "";
+  overlayStats.classList.add("hidden");
+  btnOverlayRestart.classList.add("hidden");
+}
 
 function formatTimer(seconds) {
   const clamped = Math.max(0, Math.floor(seconds));
@@ -80,7 +109,8 @@ const engine = new GameEngine({
       hudTarget.className = "";
     }
   },
-  onStateChange: (state) => {
+  onStateChange: (state, stats) => {
+    clearOverlayExtras();
     switch (state) {
       case STATES.PLAYING_L1:
       case STATES.PLAYING_L2:
@@ -89,39 +119,49 @@ const engine = new GameEngine({
       case STATES.LEVEL_1_INTRO:
         overlayTitle.textContent = "Level 1: Calibration Sector";
         overlaySubtitle.textContent =
-          "Low-hazard zone. Type valid prompts (SELECT) to RESTORE. Prefix corrupted ones (!DROP / ?DROP / PURGE DROP) or press Tab to PURGE.";
+          "Advance to L2: restore 3/3 valid records with ≥50% integrity. Type prompts to RESTORE; prefix corrupted (!DROP / ?DROP / PURGE DROP) or press Tab to PURGE.";
         btnStart.textContent = "Begin Calibration";
         overlay.classList.remove("hidden");
         break;
-      case STATES.LEVEL_2_INTRO:
+      case STATES.LEVEL_2_INTRO: {
+        const l1 = stats?.l1Summary;
+        const clearedNote = l1
+          ? `L1 cleared (${l1.rescued}/${l1.quota} restored · ${l1.integrity}% INT ≥ ${l1.minIntegrity}%). `
+          : "";
         overlayTitle.textContent = "Level 2: Shifting Core";
         overlaySubtitle.textContent =
-          "50s countdown. Watch out for moving walls, cycling gates, energy lanes, faster spawns, and look-alike DECOY prompts! Restore 8 valid records.";
+          `${clearedNote}50s countdown: restore 8 valid records with ≥25% integrity. Watch for moving walls, cycling gates, lanes, and DECOY prompts!`;
         btnStart.textContent = "Enter Shifting Core";
         overlay.classList.remove("hidden");
         break;
+      }
       case STATES.PAUSED:
         overlayTitle.textContent = "Paused";
-        overlaySubtitle.textContent = "Press P / Esc or click Resume to continue";
+        overlaySubtitle.textContent = "Press P / Esc to resume or R for instant restart.";
         btnStart.textContent = "Resume";
+        btnOverlayRestart.classList.remove("hidden");
         overlay.classList.remove("hidden");
         break;
       case STATES.WIN:
         overlayTitle.textContent = "System Restored";
-        overlaySubtitle.textContent = "All records rescued! Press Enter to play again.";
+        overlaySubtitle.textContent = "All sectors stabilized! Press Enter / R for instant restart.";
+        if (stats) renderStats(stats, true);
         btnStart.textContent = "Play Again";
         overlay.classList.remove("hidden");
         break;
       case STATES.LOSE:
         overlayTitle.textContent = "Database Corrupted";
-        overlaySubtitle.textContent = "Signal lost. Press Enter to retry.";
-        btnStart.textContent = "Retry";
+        overlaySubtitle.textContent = `Stopped at ${stats?.level ?? 1}/${stats?.totalLevels ?? 2} (${stats?.levelName ?? ""}). Press Enter / R for instant restart.`;
+        overlayReason.textContent = stats?.failureReason || "Signal lost before completing sector quota.";
+        overlayReason.classList.remove("hidden");
+        if (stats) renderStats(stats, false);
+        btnStart.textContent = "Instant Retry";
         overlay.classList.remove("hidden");
         break;
       case STATES.TITLE:
       default:
         overlayTitle.textContent = "Database Rescue";
-        overlaySubtitle.textContent = "Press Start or Enter to begin";
+        overlaySubtitle.textContent = "Press Start or Enter to begin · L1: 3/3 & ≥50% INT → L2: 8/8 & ≥25% INT";
         btnStart.textContent = "Start Game";
         overlay.classList.remove("hidden");
         break;
@@ -143,6 +183,8 @@ function handlePrimaryAction() {
     engine.togglePause();
   } else if (engine.state === STATES.LEVEL_1_INTRO || engine.state === STATES.LEVEL_2_INTRO) {
     engine.confirmIntro();
+  } else if (engine.state === STATES.WIN || engine.state === STATES.LOSE) {
+    engine.restart();
   } else {
     engine.start();
   }
@@ -150,9 +192,14 @@ function handlePrimaryAction() {
 
 btnStart.addEventListener("click", handlePrimaryAction);
 
+btnOverlayRestart.addEventListener("click", () => {
+  audio.unlock();
+  engine.restart();
+});
+
 btnRestart.addEventListener("click", () => {
   audio.unlock();
-  engine.start();
+  engine.restart();
 });
 
 btnMute.addEventListener("click", () => {
@@ -164,6 +211,19 @@ btnMute.addEventListener("click", () => {
 engine.emitHud();
 
 window.addEventListener("keydown", (event) => {
+  if (
+    (event.key === "r" || event.key === "R") &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    (engine.state === STATES.WIN || engine.state === STATES.LOSE || engine.state === STATES.PAUSED)
+  ) {
+    event.preventDefault();
+    audio.unlock();
+    engine.restart();
+    return;
+  }
+
   if (event.key === "Enter" && !engine.isPlaying() && engine.state !== STATES.PAUSED) {
     handlePrimaryAction();
     return;

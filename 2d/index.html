@@ -35,7 +35,12 @@
       <div id="overlay" class="overlay">
         <h1 id="overlay-title">Database Rescue</h1>
         <p id="overlay-subtitle">Press Start or Enter to begin</p>
-        <button id="btn-start" type="button">Start Game</button>
+        <p id="overlay-reason" class="overlay-reason hidden"></p>
+        <div id="overlay-stats" class="overlay-stats hidden" aria-live="polite"></div>
+        <div class="overlay-actions">
+          <button id="btn-start" type="button">Start Game</button>
+          <button id="btn-overlay-restart" type="button" class="btn-secondary hidden">↻ Instant Restart</button>
+        </div>
       </div>
     </main>
 

@@ -44,6 +44,8 @@ export const LEVELS = [
     calibration: true,
     duration: 75,
     decayRate: 1.4,
+    targetRescues: 3,
+    minIntegrityToAdvance: 50,
     penalties: {
       wrongKey: { score: 5, integrity: 2 },
       corruptRestore: { score: 30, integrity: 12 },
@@ -66,6 +68,7 @@ export const LEVELS = [
     duration: 50,
     decayRate: 4.5,
     targetRescues: 8,
+    minIntegrityToAdvance: 25,
     penalties: {
       wrongKey: { score: 10, integrity: 4 },
       corruptRestore: { score: 50, integrity: 20 },
