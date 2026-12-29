@@ -275,10 +275,20 @@ export class GameEngine {
     const active = this.records.filter(
       (r) => r.state !== RECORD_STATES.RESCUED && r.state !== RECORD_STATES.DESTROYED
     );
-    if (active.length >= cfg.maxActive) return;
+    const activeValidCount = active.filter((r) => !r.isCorrupted).length;
+
+    if (active.length >= cfg.maxActive) {
+      if (activeValidCount >= 2) return;
+      // Prevent soft-lock: replace oldest non-targeted corrupted record when valid records are scarce
+      const victimIdx = this.records.findIndex(
+        (r) => r.isCorrupted && r.state === RECORD_STATES.CORRUPTED && r.id !== this.targetRecordId
+      );
+      if (victimIdx === -1) return;
+      this.records.splice(victimIdx, 1);
+    }
 
     const usedPrompts = new Set(active.map((r) => r.prompt.toUpperCase()));
-    const isCorrupted = Math.random() < cfg.corruptChance;
+    const isCorrupted = activeValidCount < 2 ? false : Math.random() < cfg.corruptChance;
 
     let label = "DATA";
     let decoy = false;
