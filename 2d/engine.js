@@ -38,6 +38,14 @@ export class GameEngine {
     }
   }
 
+  setBounds(width, height) {
+    this.width = width;
+    this.height = height;
+    const half = this.player.size / 2;
+    this.player.x = Math.max(half, Math.min(this.width - half, this.player.x));
+    this.player.y = Math.max(half, Math.min(this.height - half, this.player.y));
+  }
+
   setState(nextState) {
     this.state = nextState;
     this.onStateChange(nextState);

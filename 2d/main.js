@@ -15,8 +15,8 @@ const btnMute = document.getElementById("btn-mute");
 const audio = new AudioManager();
 const renderer = new Renderer(canvas);
 const engine = new GameEngine({
-  width: canvas.width,
-  height: canvas.height,
+  width: renderer.width,
+  height: renderer.height,
   audio,
   onHudUpdate: ({ level, score, lives }) => {
     hudLevel.textContent = String(level);
@@ -44,6 +44,14 @@ const engine = new GameEngine({
     }
   },
 });
+
+function handleResize() {
+  const { width, height } = renderer.resize();
+  engine.setBounds(width, height);
+}
+
+window.addEventListener("resize", handleResize);
+handleResize();
 
 btnStart.addEventListener("click", () => {
   audio.unlock();
@@ -76,15 +84,22 @@ window.addEventListener("keyup", (event) => {
   engine.setKey(event.code, false);
 });
 
+const FIXED_DT = 1 / 60;
+const MAX_FRAME_DT = 0.1;
+let accumulator = 0;
 let lastTime = performance.now();
 
 function loop(now) {
-  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  const frameDt = Math.min((now - lastTime) / 1000, MAX_FRAME_DT);
   lastTime = now;
+  accumulator += frameDt;
 
-  engine.update(dt);
+  while (accumulator >= FIXED_DT) {
+    engine.update(FIXED_DT);
+    accumulator -= FIXED_DT;
+  }
+
   renderer.render(engine.getSnapshot());
-
   requestAnimationFrame(loop);
 }
 
