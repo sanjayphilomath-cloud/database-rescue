@@ -113,8 +113,16 @@ window.addEventListener("keydown", (event) => {
       engine.handleTypingKey("Backspace");
       return;
     }
+    if (event.key === " ") {
+      event.preventDefault();
+      if (engine.typingBuffer.length > 0) {
+        engine.handleTypingKey(" ");
+      } else {
+        engine.firePacket();
+      }
+      return;
+    }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (event.key === " ") event.preventDefault();
       engine.handleTypingKey(event.key);
       return;
     }

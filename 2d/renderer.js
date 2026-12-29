@@ -46,6 +46,8 @@ export class Renderer {
     const {
       player,
       records = [],
+      firewalls = [],
+      packets = [],
       typingBuffer = "",
       targetRecordId = null,
       flashTimer = 0,
@@ -93,6 +95,33 @@ export class Renderer {
       ctx.lineTo(width, y);
     }
     ctx.stroke();
+
+    // Firewall barrier nodes (box collision obstacles)
+    ctx.save();
+    ctx.shadowColor = "#ffb020";
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = "rgba(255, 176, 32, 0.25)";
+    ctx.strokeStyle = "#ffb020";
+    ctx.lineWidth = 2;
+    for (const fw of firewalls) {
+      const rx = fw.x - fw.width / 2;
+      const ry = fw.y - fw.height / 2;
+      ctx.fillRect(rx, ry, fw.width, fw.height);
+      ctx.strokeRect(rx, ry, fw.width, fw.height);
+    }
+    ctx.restore();
+
+    // Packet projectiles
+    ctx.save();
+    ctx.shadowColor = THEME.player;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = THEME.playerBorder;
+    for (const p of packets) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Records (valid vs. corrupted)
     ctx.font = 'bold 11px ui-monospace, "Cascadia Code", Consolas, monospace';

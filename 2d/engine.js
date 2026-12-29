@@ -11,6 +11,33 @@ export const STATES = {
   LOSE: "lose",
 };
 
+/** Bounding-circle collision check */
+export function circlesOverlap(a, b) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const rSum = a.radius + b.radius;
+  return dx * dx + dy * dy <= rSum * rSum;
+}
+
+/** Bounding-circle vs axis-aligned box (centered at rect.x, rect.y) collision check */
+export function circleRectOverlap(circle, rect) {
+  const halfW = rect.width / 2;
+  const halfH = rect.height / 2;
+  const closestX = Math.max(rect.x - halfW, Math.min(circle.x, rect.x + halfW));
+  const closestY = Math.max(rect.y - halfH, Math.min(circle.y, rect.y + halfH));
+  const dx = circle.x - closestX;
+  const dy = circle.y - closestY;
+  return dx * dx + dy * dy <= circle.radius * circle.radius;
+}
+
+/** Axis-aligned box collision check */
+export function rectsOverlap(a, b) {
+  return (
+    Math.abs(a.x - b.x) < (a.width + b.width) / 2 &&
+    Math.abs(a.y - b.y) < (a.height + b.height) / 2
+  );
+}
+
 export class GameEngine {
   constructor({ width, height, audio, onHudUpdate, onStateChange }) {
     this.width = width;
@@ -35,6 +62,8 @@ export class GameEngine {
 
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
     this.records = [];
+    this.firewalls = [];
+    this.packets = [];
     this.typingBuffer = "";
     this.targetRecordId = null;
     this.loadLevel(0);
@@ -105,7 +134,41 @@ export class GameEngine {
     this.player.x = level.spawn.x;
     this.player.y = level.spawn.y;
     this.records = level.records.map((record) => ({ ...record }));
+    this.firewalls = (level.firewalls ?? []).map((fw) => ({ ...fw }));
+    this.packets = [];
     this.clearTypingBuffer();
+  }
+
+  firePacket() {
+    if (!this.isPlaying()) return;
+    const active = this.records.filter(
+      (r) => r.state !== RECORD_STATES.RESCUED && r.state !== RECORD_STATES.DESTROYED
+    );
+    const target =
+      active.find((r) => r.id === this.targetRecordId) ??
+      active.sort(
+        (a, b) =>
+          Math.hypot(a.x - this.player.x, a.y - this.player.y) -
+          Math.hypot(b.x - this.player.x, b.y - this.player.y)
+      )[0];
+
+    const speed = 480;
+    let vx = speed;
+    let vy = 0;
+    if (target) {
+      const dist = Math.hypot(target.x - this.player.x, target.y - this.player.y) || 1;
+      vx = ((target.x - this.player.x) / dist) * speed;
+      vy = ((target.y - this.player.y) / dist) * speed;
+    }
+
+    this.packets.push({
+      x: this.player.x,
+      y: this.player.y,
+      vx,
+      vy,
+      radius: 6,
+    });
+    this.audio?.playTone(980, 0.04, "sine");
   }
 
   clearTypingBuffer() {
@@ -338,6 +401,23 @@ export class GameEngine {
         record.y = Math.max(record.radius, Math.min(this.height - record.radius, record.y));
       }
 
+      // Record vs. firewall box bounce
+      for (const fw of this.firewalls) {
+        if (circleRectOverlap(record, fw)) {
+          const dxFw = record.x - fw.x;
+          const dyFw = record.y - fw.y;
+          const overlapX = fw.width / 2 + record.radius - Math.abs(dxFw);
+          const overlapY = fw.height / 2 + record.radius - Math.abs(dyFw);
+          if (overlapX < overlapY) {
+            record.x += dxFw >= 0 ? overlapX : -overlapX;
+            record.vx *= -1;
+          } else {
+            record.y += dyFw >= 0 ? overlapY : -overlapY;
+            record.vy *= -1;
+          }
+        }
+      }
+
       const dist = Math.hypot(this.player.x - record.x, this.player.y - record.y);
       if (dist < half + record.radius) {
         if (record.isCorrupted) {
@@ -360,6 +440,69 @@ export class GameEngine {
           this.score += 100;
           this.audio?.playTone(660, 0.08, "sine");
           this.emitHud();
+        }
+      }
+    }
+
+    // Record vs. record bounding-circle elastic bounce
+    for (let i = 0; i < this.records.length; i++) {
+      const a = this.records[i];
+      if (a.state === RECORD_STATES.RESCUED || a.state === RECORD_STATES.DESTROYED) continue;
+      for (let j = i + 1; j < this.records.length; j++) {
+        const b = this.records[j];
+        if (b.state === RECORD_STATES.RESCUED || b.state === RECORD_STATES.DESTROYED) continue;
+        if (!circlesOverlap(a, b)) continue;
+
+        const dxR = b.x - a.x;
+        const dyR = b.y - a.y;
+        const distR = Math.hypot(dxR, dyR) || 1;
+        const overlap = (a.radius + b.radius - distR) / 2;
+        const nx = dxR / distR;
+        const ny = dyR / distR;
+
+        a.x -= nx * overlap;
+        a.y -= ny * overlap;
+        b.x += nx * overlap;
+        b.y += ny * overlap;
+
+        const tempVx = a.vx;
+        const tempVy = a.vy;
+        a.vx = b.vx;
+        a.vy = b.vy;
+        b.vx = tempVx;
+        b.vy = tempVy;
+      }
+    }
+
+    // Update packet projectiles and resolve collisions
+    for (let i = this.packets.length - 1; i >= 0; i--) {
+      const p = this.packets[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      if (p.x < 0 || p.x > this.width || p.y < 0 || p.y > this.height) {
+        this.packets.splice(i, 1);
+        continue;
+      }
+
+      if (this.firewalls.some((fw) => circleRectOverlap(p, fw))) {
+        this.packets.splice(i, 1);
+        this.audio?.playTone(260, 0.05, "square");
+        continue;
+      }
+
+      const hitRecord = this.records.find(
+        (r) =>
+          r.state !== RECORD_STATES.RESCUED &&
+          r.state !== RECORD_STATES.DESTROYED &&
+          circlesOverlap(p, r)
+      );
+      if (hitRecord) {
+        this.packets.splice(i, 1);
+        if (hitRecord.isCorrupted) {
+          this.purgeRecord(hitRecord);
+        } else {
+          this.restoreRecord(hitRecord);
         }
       }
     }
@@ -401,6 +544,8 @@ export class GameEngine {
       feedbackTimer: this.feedbackTimer,
       player: this.player,
       records: this.records,
+      firewalls: this.firewalls,
+      packets: this.packets,
       typingBuffer: this.typingBuffer,
       targetRecordId: this.targetRecordId,
     };
