@@ -48,6 +48,10 @@ export class Renderer {
       records = [],
       firewalls = [],
       packets = [],
+      particles = [],
+      popups = [],
+      fxRings = [],
+      time = 0,
       typingBuffer = "",
       targetRecordId = null,
       flashTimer = 0,
@@ -123,6 +127,25 @@ export class Renderer {
     }
     ctx.restore();
 
+    // Telegraph lock-on beam from player to targeted record
+    const targetedRecord = records.find(
+      (r) => r.id === targetRecordId && r.state !== "rescued" && r.state !== "destroyed"
+    );
+    if (targetedRecord) {
+      ctx.save();
+      ctx.strokeStyle = targetedRecord.isCorrupted
+        ? "rgba(255, 176, 32, 0.45)"
+        : "rgba(0, 229, 255, 0.38)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -time * 48;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(targetedRecord.x, targetedRecord.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Records (valid vs. corrupted)
     ctx.font = 'bold 11px ui-monospace, "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "center";
@@ -136,6 +159,19 @@ export class Renderer {
       const color = isCorrupt ? THEME.corrupt : THEME.valid;
       const border = isTargeted ? THEME.player : isCorrupt ? THEME.corruptBorder : THEME.validBorder;
 
+      // Subtle corruption pulse telegraph ring
+      if (isCorrupt) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+        ctx.save();
+        ctx.globalAlpha = 0.18 + pulse * 0.25;
+        ctx.strokeStyle = THEME.corrupt;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(record.x, record.y, record.radius + 5 + pulse * 5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       ctx.save();
       ctx.shadowColor = isTargeted ? THEME.player : color;
       ctx.shadowBlur = isTargeted ? 22 : 14;
@@ -147,20 +183,125 @@ export class Renderer {
       ctx.lineWidth = isTargeted ? 3 : 2;
       ctx.stroke();
 
-      if (isTargeted) {
+      // Integrity arc telegraph for valid records
+      if (!isCorrupt) {
+        const ratio = Math.max(0, Math.min(1, record.integrity / 100));
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = ratio < 0.35 ? THEME.corrupt : THEME.validBorder;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(record.x, record.y, record.radius + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = THEME.player;
-        ctx.lineWidth = 1.5;
+        ctx.arc(
+          record.x,
+          record.y,
+          record.radius + 4,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * ratio
+        );
         ctx.stroke();
+      }
+
+      // Animated rotating targeting reticle with corner brackets
+      if (isTargeted) {
+        const rr = record.radius + 11;
+        const reticleColor = isCorrupt ? "#ffb020" : THEME.player;
+        ctx.shadowColor = reticleColor;
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = reticleColor;
+        ctx.lineWidth = 1.5;
+
+        ctx.save();
+        ctx.translate(record.x, record.y);
+        ctx.rotate(time * 1.8);
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Crosshair ticks
+        const tick = 5;
+        ctx.beginPath();
+        ctx.moveTo(-rr - tick, 0);
+        ctx.lineTo(-rr + 2, 0);
+        ctx.moveTo(rr - 2, 0);
+        ctx.lineTo(rr + tick, 0);
+        ctx.moveTo(0, -rr - tick);
+        ctx.lineTo(0, -rr + 2);
+        ctx.moveTo(0, rr - 2);
+        ctx.lineTo(0, rr + tick);
+        ctx.stroke();
+        ctx.restore();
       }
       ctx.restore();
 
-      // Label / typing prompt (prefix corrupted records with purge command hint)
+      // Label / typing prompt with matched prefix highlighting
       const basePrompt = record.prompt || record.label;
       const promptText = isCorrupt ? `!${basePrompt}` : basePrompt;
-      ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
-      ctx.fillText(promptText, record.x, record.y - record.radius - 8);
+      const labelY = record.y - record.radius - (isTargeted ? 18 : 10);
+      if (isTargeted && typingBuffer.length > 0) {
+        const totalW = ctx.measureText(promptText).width;
+        const startX = record.x - totalW / 2;
+        const matchLen = Math.min(typingBuffer.length, promptText.length);
+        const matched = promptText.slice(0, matchLen);
+        const rest = promptText.slice(matchLen);
+        ctx.textAlign = "left";
+        ctx.fillStyle = isCorrupt ? "#ffb020" : THEME.player;
+        ctx.fillText(matched, startX, labelY);
+        ctx.fillStyle = THEME.playerBorder;
+        ctx.fillText(rest, startX + ctx.measureText(matched).width, labelY);
+        ctx.textAlign = "center";
+      } else {
+        ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
+        ctx.fillText(promptText, record.x, labelY);
+      }
+    }
+
+    // Expanding telegraph shockwave rings
+    for (const ring of fxRings) {
+      const alpha = Math.max(0, ring.life / ring.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 2 * alpha + 0.5;
+      ctx.shadowColor = ring.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Typing sparks & corruption glitch burst particles
+    for (const pt of particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.shadowColor = pt.color;
+      ctx.shadowBlur = pt.kind === "glitch" ? 6 : 8;
+      if (pt.kind === "glitch") {
+        ctx.fillRect(pt.x - pt.w / 2, pt.y - pt.h / 2, pt.w, pt.h);
+      } else {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Floating delta popups
+    ctx.font = 'bold 12px ui-monospace, "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const pop of popups) {
+      const alpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, alpha * 1.4);
+      ctx.fillStyle = pop.color;
+      ctx.shadowColor = pop.color;
+      ctx.shadowBlur = 8;
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.restore();
     }
 
     // Active typing input buffer HUD

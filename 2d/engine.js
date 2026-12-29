@@ -64,6 +64,10 @@ export class GameEngine {
     this.records = [];
     this.firewalls = [];
     this.packets = [];
+    this.particles = [];
+    this.popups = [];
+    this.fxRings = [];
+    this.time = 0;
     this.typingBuffer = "";
     this.targetRecordId = null;
     this.loadLevel(0);
@@ -136,7 +140,65 @@ export class GameEngine {
     this.records = level.records.map((record) => ({ ...record }));
     this.firewalls = (level.firewalls ?? []).map((fw) => ({ ...fw }));
     this.packets = [];
+    this.particles = [];
+    this.popups = [];
+    this.fxRings = [];
     this.clearTypingBuffer();
+  }
+
+  spawnSparks(x, y, { count = 8, color = "#00e5ff", speed = 130, life = 0.35, size = 2.5 } = {}) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const mag = speed * (0.4 + Math.random() * 0.8);
+      this.particles.push({
+        kind: "spark",
+        x,
+        y,
+        vx: Math.cos(angle) * mag,
+        vy: Math.sin(angle) * mag,
+        color,
+        size: size * (0.7 + Math.random() * 0.6),
+        life: life * (0.7 + Math.random() * 0.5),
+        maxLife: life * 1.2,
+      });
+    }
+  }
+
+  spawnGlitchBurst(x, y, { count = 14, color = "#ff3b6b", altColor = "#ff99b3" } = {}) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 70 + Math.random() * 190;
+      const life = 0.25 + Math.random() * 0.35;
+      this.particles.push({
+        kind: "glitch",
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed * 0.65,
+        w: 6 + Math.random() * 14,
+        h: 2 + Math.random() * 4,
+        color: i % 3 === 0 ? altColor : color,
+        life,
+        maxLife: life,
+      });
+    }
+    this.spawnRing(x, y, { radius: 14, maxRadius: 58, color, life: 0.36 });
+  }
+
+  spawnRing(x, y, { radius = 12, maxRadius = 48, color = "#00ff9d", life = 0.32 } = {}) {
+    this.fxRings.push({ x, y, radius, maxRadius, color, life, maxLife: life });
+  }
+
+  spawnPopup(x, y, text, color = "#00ff9d") {
+    this.popups.push({
+      x,
+      y,
+      vy: -48,
+      text,
+      color,
+      life: 0.95,
+      maxLife: 0.95,
+    });
   }
 
   firePacket() {
@@ -216,6 +278,13 @@ export class GameEngine {
       this.typingBuffer = candidate;
       this.targetRecordId = match.id;
       this.audio?.playTone(isPurge ? 520 : 760, 0.03, "square");
+      this.spawnSparks(match.x, match.y, {
+        count: 6,
+        color: isPurge ? "#ffb020" : "#00e5ff",
+        speed: 110,
+        life: 0.28,
+        size: 2.5,
+      });
 
       const expectedPrompt = isPurge
         ? this.getPurgeCommand(match, candidate)
@@ -227,6 +296,8 @@ export class GameEngine {
             this.purgeRecord(match);
           } else {
             // Penalty for attempting to restore a corrupted record
+            this.spawnGlitchBurst(match.x, match.y, { count: 16, color: "#ff3b6b" });
+            this.spawnPopup(match.x, match.y - 20, "-50 / -20% INT", "#ff3b6b");
             this.applyPenalty({
               scoreLoss: 50,
               integrityLoss: 20,
@@ -242,6 +313,9 @@ export class GameEngine {
     }
 
     // Wrong keystroke penalty
+    const anchor = this.records.find((r) => r.id === this.targetRecordId) ?? this.player;
+    this.spawnGlitchBurst(anchor.x, anchor.y, { count: 8, color: "#ff3b6b" });
+    this.spawnPopup(anchor.x, anchor.y - 22, "-10 / -4% INT", "#ff99b3");
     this.applyPenalty({
       scoreLoss: 10,
       integrityLoss: 4,
@@ -278,6 +352,20 @@ export class GameEngine {
     record.state = RECORD_STATES.RESCUED;
     record.integrity = 100;
     this.score += 100;
+    this.spawnSparks(record.x, record.y, {
+      count: 16,
+      color: "#00ff9d",
+      speed: 170,
+      life: 0.45,
+      size: 3,
+    });
+    this.spawnRing(record.x, record.y, {
+      radius: record.radius,
+      maxRadius: record.radius + 42,
+      color: "#00ff9d",
+      life: 0.35,
+    });
+    this.spawnPopup(record.x, record.y - 18, "+100 RESTORED", "#00ff9d");
     this.audio?.playTone(880, 0.1, "triangle");
     this.clearTypingBuffer();
     this.emitHud();
@@ -287,6 +375,12 @@ export class GameEngine {
     record.state = RECORD_STATES.DESTROYED;
     record.integrity = 0;
     this.score += 75;
+    this.spawnGlitchBurst(record.x, record.y, {
+      count: 18,
+      color: "#ff3b6b",
+      altColor: "#ffb020",
+    });
+    this.spawnPopup(record.x, record.y - 18, "+75 PURGED", "#ffb020");
     this.audio?.playTone(420, 0.11, "sawtooth");
     this.clearTypingBuffer();
     this.emitHud();
@@ -332,6 +426,41 @@ export class GameEngine {
   update(dt) {
     if (!this.isPlaying()) {
       return;
+    }
+
+    this.time += dt;
+
+    // Update particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      if (pt.kind === "spark") {
+        pt.vx *= 0.94;
+        pt.vy *= 0.94;
+      } else {
+        pt.x += (Math.random() - 0.5) * 2.5;
+      }
+      pt.life -= dt;
+      if (pt.life <= 0) this.particles.splice(i, 1);
+    }
+
+    // Update expanding telegraph rings
+    for (let i = this.fxRings.length - 1; i >= 0; i--) {
+      const ring = this.fxRings[i];
+      ring.life -= dt;
+      const progress = 1 - Math.max(0, ring.life) / ring.maxLife;
+      ring.radius = ring.maxRadius * progress;
+      if (ring.life <= 0) this.fxRings.splice(i, 1);
+    }
+
+    // Update floating delta popups
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const pop = this.popups[i];
+      pop.y += pop.vy * dt;
+      pop.vy *= 0.96;
+      pop.life -= dt;
+      if (pop.life <= 0) this.popups.splice(i, 1);
     }
 
     if (this.invulnTimer > 0) {
@@ -382,6 +511,8 @@ export class GameEngine {
           if (this.targetRecordId === record.id) {
             this.clearTypingBuffer();
           }
+          this.spawnGlitchBurst(record.x, record.y, { count: 16, color: "#ff3b6b" });
+          this.spawnPopup(record.x, record.y - 18, "-40 EXPIRED", "#ff3b6b");
           this.applyPenalty({
             scoreLoss: 40,
             integrityLoss: 15,
@@ -424,6 +555,11 @@ export class GameEngine {
           if (this.invulnTimer <= 0) {
             this.lives -= 1;
             this.invulnTimer = 1.2;
+            this.spawnGlitchBurst(this.player.x, this.player.y, { count: 18, color: "#ff3b6b" });
+            this.spawnPopup(this.player.x, this.player.y - 24, "-1 LIFE", "#ff3b6b");
+            this.flashTimer = 0.25;
+            this.flashColor = "#ff3b6b";
+            this.shakeTimer = 0.22;
             this.audio?.playTone(180, 0.16, "sawtooth");
             this.emitHud();
 
@@ -436,10 +572,7 @@ export class GameEngine {
             this.player.y = level.spawn.y;
           }
         } else {
-          record.state = RECORD_STATES.RESCUED;
-          this.score += 100;
-          this.audio?.playTone(660, 0.08, "sine");
-          this.emitHud();
+          this.restoreRecord(record);
         }
       }
     }
@@ -486,6 +619,7 @@ export class GameEngine {
       }
 
       if (this.firewalls.some((fw) => circleRectOverlap(p, fw))) {
+        this.spawnSparks(p.x, p.y, { count: 7, color: "#ffb020", speed: 120, life: 0.25, size: 2 });
         this.packets.splice(i, 1);
         this.audio?.playTone(260, 0.05, "square");
         continue;
@@ -546,6 +680,10 @@ export class GameEngine {
       records: this.records,
       firewalls: this.firewalls,
       packets: this.packets,
+      particles: this.particles,
+      popups: this.popups,
+      fxRings: this.fxRings,
+      time: this.time,
       typingBuffer: this.typingBuffer,
       targetRecordId: this.targetRecordId,
     };
