@@ -29,6 +29,8 @@ export class GameEngine {
 
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
     this.records = [];
+    this.typingBuffer = "";
+    this.targetRecordId = null;
     this.loadLevel(0);
   }
 
@@ -92,6 +94,76 @@ export class GameEngine {
     this.player.x = level.spawn.x;
     this.player.y = level.spawn.y;
     this.records = level.records.map((record) => ({ ...record }));
+    this.clearTypingBuffer();
+  }
+
+  clearTypingBuffer() {
+    this.typingBuffer = "";
+    this.targetRecordId = null;
+  }
+
+  handleTypingKey(key) {
+    if (!this.isPlaying()) return false;
+
+    if (key === "Escape") {
+      if (this.typingBuffer.length > 0) {
+        this.clearTypingBuffer();
+        return true;
+      }
+      return false;
+    }
+
+    if (key === "Backspace") {
+      if (this.typingBuffer.length > 0) {
+        this.typingBuffer = this.typingBuffer.slice(0, -1);
+        this.updateTargetRecord();
+        return true;
+      }
+      return false;
+    }
+
+    if (key.length !== 1) return false;
+
+    const normalized = key.toUpperCase();
+    const candidate = this.typingBuffer + normalized;
+    const match = this.findMatchingRecord(candidate);
+
+    if (match) {
+      this.typingBuffer = candidate;
+      this.targetRecordId = match.id;
+      this.audio?.playTone(760, 0.03, "square");
+
+      if (match.prompt.toUpperCase() === this.typingBuffer) {
+        match.state = match.isCorrupted ? RECORD_STATES.DESTROYED : RECORD_STATES.RESCUED;
+        this.score += match.isCorrupted ? 50 : 100;
+        this.audio?.playTone(match.isCorrupted ? 420 : 880, 0.1, "triangle");
+        this.clearTypingBuffer();
+        this.emitHud();
+      }
+      return true;
+    }
+
+    // Mismatch feedback
+    this.audio?.playTone(210, 0.05, "sawtooth");
+    return false;
+  }
+
+  findMatchingRecord(prefix) {
+    if (!prefix) return null;
+    const upper = prefix.toUpperCase();
+    return (
+      this.records.find(
+        (r) =>
+          r.state !== RECORD_STATES.RESCUED &&
+          r.state !== RECORD_STATES.DESTROYED &&
+          r.prompt.toUpperCase().startsWith(upper)
+      ) ?? null
+    );
+  }
+
+  updateTargetRecord() {
+    const match = this.findMatchingRecord(this.typingBuffer);
+    this.targetRecordId = match ? match.id : null;
   }
 
   update(dt) {
@@ -194,6 +266,8 @@ export class GameEngine {
       level: this.levelIndex + 1,
       player: this.player,
       records: this.records,
+      typingBuffer: this.typingBuffer,
+      targetRecordId: this.targetRecordId,
     };
   }
 }

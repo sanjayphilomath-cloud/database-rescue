@@ -43,7 +43,7 @@ export class Renderer {
     const { ctx } = this;
     const width = this.width || snapshot.width;
     const height = this.height || snapshot.height;
-    const { player, records = [] } = snapshot;
+    const { player, records = [], typingBuffer = "", targetRecordId = null } = snapshot;
 
     // Background
     ctx.fillStyle = THEME.bg;
@@ -87,24 +87,60 @@ export class Renderer {
       if (record.state === "rescued" || record.state === "destroyed") continue;
 
       const isCorrupt = record.isCorrupted;
+      const isTargeted = record.id === targetRecordId;
       const color = isCorrupt ? THEME.corrupt : THEME.valid;
-      const border = isCorrupt ? THEME.corruptBorder : THEME.validBorder;
+      const border = isTargeted ? THEME.player : isCorrupt ? THEME.corruptBorder : THEME.validBorder;
 
       ctx.save();
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = isTargeted ? THEME.player : color;
+      ctx.shadowBlur = isTargeted ? 22 : 14;
       ctx.beginPath();
       ctx.arc(record.x, record.y, record.radius, 0, Math.PI * 2);
       ctx.fillStyle = color;
       ctx.fill();
       ctx.strokeStyle = border;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = isTargeted ? 3 : 2;
       ctx.stroke();
+
+      if (isTargeted) {
+        ctx.beginPath();
+        ctx.arc(record.x, record.y, record.radius + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = THEME.player;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
       ctx.restore();
 
       // Label / typing prompt
-      ctx.fillStyle = border;
-      ctx.fillText(record.prompt || record.label, record.x, record.y - record.radius - 6);
+      const promptText = record.prompt || record.label;
+      ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
+      ctx.fillText(promptText, record.x, record.y - record.radius - 8);
+    }
+
+    // Active typing input buffer HUD
+    if (typingBuffer.length > 0) {
+      const boxText = `> ${typingBuffer}_`;
+      ctx.font = 'bold 15px ui-monospace, "Cascadia Code", Consolas, monospace';
+      const padX = 16;
+      const boxW = Math.max(140, ctx.measureText(boxText).width + padX * 2);
+      const boxH = 34;
+      const boxX = (width - boxW) / 2;
+      const boxY = height - 86;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(8, 16, 30, 0.9)";
+      ctx.strokeStyle = THEME.player;
+      ctx.lineWidth = 1.5;
+      ctx.shadowColor = THEME.player;
+      ctx.shadowBlur = 12;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = THEME.playerBorder;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(boxText, width / 2, boxY + boxH / 2);
+      ctx.restore();
     }
 
     // Player

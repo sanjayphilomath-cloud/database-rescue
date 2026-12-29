@@ -101,6 +101,25 @@ window.addEventListener("keydown", (event) => {
     handlePrimaryAction();
     return;
   }
+
+  if (engine.isPlaying()) {
+    if (event.key === "Escape" && engine.typingBuffer.length > 0) {
+      event.preventDefault();
+      engine.handleTypingKey("Escape");
+      return;
+    }
+    if (event.key === "Backspace") {
+      event.preventDefault();
+      engine.handleTypingKey("Backspace");
+      return;
+    }
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === " ") event.preventDefault();
+      engine.handleTypingKey(event.key);
+      return;
+    }
+  }
+
   if (event.key === "p" || event.key === "P" || event.key === "Escape") {
     engine.togglePause();
     return;
