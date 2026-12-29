@@ -1,4 +1,4 @@
-import { getLevel, LEVELS, RECORD_STATES } from "./levels.js";
+import { getLevel, LEVELS, RECORD_STATES, createRecord } from "./levels.js";
 
 export const STATES = {
   TITLE: "title",
@@ -67,10 +67,14 @@ export class GameEngine {
     this.player = { x: 80, y: 80, size: 28, speed: 240 };
     this.records = [];
     this.firewalls = [];
+    this.lanes = [];
     this.packets = [];
     this.particles = [];
     this.popups = [];
     this.fxRings = [];
+    this.rescuedCount = 0;
+    this.spawnTimer = 0;
+    this.nextRecordSeq = 1;
     this.time = 0;
     this.typingBuffer = "";
     this.targetRecordId = null;
@@ -147,19 +151,106 @@ export class GameEngine {
       x: Math.max(record.radius + 20, Math.min(this.width - record.radius - 20, record.x)),
       y: Math.max(record.radius + 110, Math.min(this.height - record.radius - 70, record.y)),
     }));
-    this.firewalls = (level.firewalls ?? []).map((fw) => ({
-      ...fw,
-      x: Math.max(fw.width / 2 + 12, Math.min(this.width - fw.width / 2 - 12, fw.x)),
-      y: Math.max(fw.height / 2 + 96, Math.min(this.height - fw.height / 2 - 64, fw.y)),
-    }));
-    this.levelDuration = level.duration ?? (index === 0 ? 75 : 75);
+    this.firewalls = (level.firewalls ?? []).map((fw) => {
+      const bx = Math.max(fw.width / 2 + 12, Math.min(this.width - fw.width / 2 - 12, fw.x));
+      const by = Math.max(fw.height / 2 + 96, Math.min(this.height - fw.height / 2 - 64, fw.y));
+      return {
+        ...fw,
+        kind: fw.kind ?? "wall",
+        baseX: bx,
+        baseY: by,
+        x: bx,
+        y: by,
+        isOpen: false,
+      };
+    });
+    this.lanes = (level.lanes ?? []).map((lane) => ({ ...lane }));
+    this.levelDuration = level.duration ?? 75;
     this.timeLeft = this.levelDuration;
     this.lastHudSecond = Math.ceil(this.timeLeft);
+    this.rescuedCount = 0;
+    this.spawnTimer = level.spawnConfig?.initialDelay ?? 0;
+    this.nextRecordSeq = 1;
     this.packets = [];
     this.particles = [];
     this.popups = [];
     this.fxRings = [];
     this.clearTypingBuffer();
+  }
+
+  spawnDynamicRecord(level) {
+    const cfg = level.spawnConfig;
+    if (!cfg) return;
+
+    const active = this.records.filter(
+      (r) => r.state !== RECORD_STATES.RESCUED && r.state !== RECORD_STATES.DESTROYED
+    );
+    if (active.length >= cfg.maxActive) return;
+
+    const usedPrompts = new Set(active.map((r) => r.prompt.toUpperCase()));
+    const isCorrupted = Math.random() < cfg.corruptChance;
+
+    let label = "DATA";
+    let decoy = false;
+    if (isCorrupted) {
+      const decoyChoices = (cfg.decoyPool ?? []).filter((p) => !usedPrompts.has(p));
+      const corruptChoices = (cfg.corruptPool ?? []).filter((p) => !usedPrompts.has(p));
+      if (decoyChoices.length > 0 && Math.random() < 0.7) {
+        label = decoyChoices[Math.floor(Math.random() * decoyChoices.length)];
+        decoy = true;
+      } else if (corruptChoices.length > 0) {
+        label = corruptChoices[Math.floor(Math.random() * corruptChoices.length)];
+      } else {
+        const fallback = [...(cfg.decoyPool ?? []), ...(cfg.corruptPool ?? ["DROP"])];
+        label = fallback[Math.floor(Math.random() * fallback.length)];
+        decoy = (cfg.decoyPool ?? []).includes(label);
+      }
+    } else {
+      const validChoices = (cfg.validPool ?? []).filter((p) => !usedPrompts.has(p));
+      const pool = validChoices.length > 0 ? validChoices : (cfg.validPool ?? ["SELECT"]);
+      label = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    // Spawn along one of the active lanes if present, else random inner edge
+    const lane = this.lanes.length > 0 ? this.lanes[Math.floor(Math.random() * this.lanes.length)] : null;
+    const radius = isCorrupted ? 18 : 16;
+    let x;
+    let y;
+    let vx;
+    let vy;
+    if (lane && lane.axis === "x") {
+      x = lane.dir > 0 ? radius + 24 : this.width - radius - 24;
+      y = Math.max(radius + 96, Math.min(this.height - radius - 64, this.height * lane.ratio));
+      vx = lane.dir * (48 + Math.random() * 28);
+      vy = (Math.random() - 0.5) * 32;
+    } else {
+      x = radius + 40 + Math.random() * Math.max(40, this.width - 120);
+      y = radius + 110 + Math.random() * Math.max(40, this.height - 200);
+      vx = (Math.random() - 0.5) * 80;
+      vy = (Math.random() - 0.5) * 80;
+    }
+
+    const record = createRecord({
+      id: `dyn-${this.levelIndex + 1}-${this.nextRecordSeq++}`,
+      label,
+      prompt: label,
+      isCorrupted,
+      decoy,
+      integrity: isCorrupted ? 22 : 100,
+      x,
+      y,
+      vx,
+      vy,
+      radius,
+    });
+    this.records.push(record);
+    this.spawnRing(x, y, {
+      radius: 8,
+      maxRadius: 42,
+      color: isCorrupted ? "#ff3b6b" : "#00e5ff",
+      life: 0.35,
+    });
+    this.audio?.playTone(isCorrupted ? 310 : 620, 0.04, "sine");
   }
 
   spawnSparks(x, y, { count = 8, color = "#00e5ff", speed = 130, life = 0.35, size = 2.5 } = {}) {
@@ -394,6 +485,7 @@ export class GameEngine {
   restoreRecord(record) {
     record.state = RECORD_STATES.RESCUED;
     record.integrity = 100;
+    this.rescuedCount += 1;
     this.combo += 1;
     const mult = this.getComboMultiplier();
     const gain = 100 * mult;
@@ -489,6 +581,7 @@ export class GameEngine {
 
     this.time += dt;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
+    const levelCfg = getLevel(this.levelIndex);
     const currentSecond = Math.ceil(this.timeLeft);
     if (currentSecond !== this.lastHudSecond) {
       this.lastHudSecond = currentSecond;
@@ -501,6 +594,36 @@ export class GameEngine {
       this.emitHud();
       this.setState(STATES.LOSE);
       return;
+    }
+
+    // Shifting stage geometry: moving walls & cycling lane gates
+    for (const fw of this.firewalls) {
+      if (fw.kind === "gate") {
+        const openDur = fw.openDuration ?? 2.4;
+        const closedDur = fw.closedDuration ?? 2.6;
+        const cycle = openDur + closedDur;
+        const t = (this.time + (fw.phase ?? 0)) % cycle;
+        fw.isOpen = t >= closedDur;
+      } else if (fw.amp && fw.speed) {
+        const offset = Math.sin(this.time * fw.speed + (fw.phase ?? 0)) * fw.amp;
+        if (fw.axis === "x") {
+          fw.x = Math.max(fw.width / 2 + 8, Math.min(this.width - fw.width / 2 - 8, fw.baseX + offset));
+        } else {
+          fw.y = Math.max(fw.height / 2 + 84, Math.min(this.height - fw.height / 2 - 56, fw.baseY + offset));
+        }
+      }
+    }
+
+    // Dynamic faster spawn cadence for Shifting Core
+    if (levelCfg.spawnConfig) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        this.spawnDynamicRecord(levelCfg);
+        const progress = 1 - this.timeLeft / Math.max(1, this.levelDuration);
+        const base = levelCfg.spawnConfig.interval;
+        const floor = levelCfg.spawnConfig.minInterval ?? base;
+        this.spawnTimer = base - (base - floor) * Math.min(1, progress);
+      }
     }
 
     // Update particles
@@ -567,11 +690,38 @@ export class GameEngine {
     this.player.x = Math.max(half, Math.min(this.width - half, this.player.x));
     this.player.y = Math.max(half, Math.min(this.height - half, this.player.y));
 
+    // Keep player pushed clear of solid walls and closed gates
+    for (const fw of this.firewalls) {
+      if (fw.isOpen) continue;
+      if (rectsOverlap({ x: this.player.x, y: this.player.y, width: this.player.size, height: this.player.size }, fw)) {
+        const dxP = this.player.x - fw.x;
+        const dyP = this.player.y - fw.y;
+        const ovX = half + fw.width / 2 - Math.abs(dxP);
+        const ovY = half + fw.height / 2 - Math.abs(dyP);
+        if (ovX < ovY) {
+          this.player.x += dxP >= 0 ? ovX : -ovX;
+        } else {
+          this.player.y += dyP >= 0 ? ovY : -ovY;
+        }
+      }
+    }
+
     // Move records by their velocity and bounce inside viewport bounds
     for (const record of this.records) {
       if (record.state === RECORD_STATES.RESCUED || record.state === RECORD_STATES.DESTROYED) {
         continue;
       }
+
+      // Gentle energy lane drift push
+      for (const lane of this.lanes) {
+        if (lane.axis === "x") {
+          const laneY = this.height * lane.ratio;
+          if (Math.abs(record.y - laneY) <= lane.height / 2) {
+            record.x += lane.dir * lane.push * dt;
+          }
+        }
+      }
+
       record.x += record.vx * dt;
       record.y += record.vy * dt;
 
@@ -607,8 +757,9 @@ export class GameEngine {
         record.y = Math.max(record.radius, Math.min(this.height - record.radius, record.y));
       }
 
-      // Record vs. firewall box bounce
+      // Record vs. firewall box bounce (ignore open gates)
       for (const fw of this.firewalls) {
+        if (fw.isOpen) continue;
         if (circleRectOverlap(record, fw)) {
           const dxFw = record.x - fw.x;
           const dyFw = record.y - fw.y;
@@ -694,7 +845,7 @@ export class GameEngine {
         continue;
       }
 
-      if (this.firewalls.some((fw) => circleRectOverlap(p, fw))) {
+      if (this.firewalls.some((fw) => !fw.isOpen && circleRectOverlap(p, fw))) {
         this.spawnSparks(p.x, p.y, { count: 7, color: "#ffb020", speed: 120, life: 0.25, size: 2 });
         this.packets.splice(i, 1);
         this.audio?.playTone(260, 0.05, "square");
@@ -718,7 +869,10 @@ export class GameEngine {
     }
 
     const validRecords = this.records.filter((r) => !r.isCorrupted);
-    if (validRecords.length > 0 && validRecords.every((r) => r.state === RECORD_STATES.RESCUED)) {
+    const levelComplete = levelCfg.targetRescues
+      ? this.rescuedCount >= levelCfg.targetRescues
+      : validRecords.length > 0 && validRecords.every((r) => r.state === RECORD_STATES.RESCUED);
+    if (levelComplete) {
       if (this.state === STATES.PLAYING_L1 && LEVELS.length > 1) {
         this.levelIndex = 1;
         this.loadLevel(1);
@@ -738,6 +892,8 @@ export class GameEngine {
       level: this.levelIndex + 1,
       totalLevels: LEVELS.length,
       levelName: level.name,
+      rescuedCount: this.rescuedCount,
+      targetRescues: level.targetRescues ?? null,
       score: this.score,
       combo: this.combo,
       multiplier: this.getComboMultiplier(),
@@ -757,6 +913,8 @@ export class GameEngine {
       level: this.levelIndex + 1,
       levelName: level.name,
       calibration: Boolean(level.calibration),
+      rescuedCount: this.rescuedCount,
+      targetRescues: level.targetRescues ?? null,
       combo: this.combo,
       timeLeft: this.timeLeft,
       systemIntegrity: this.systemIntegrity,
@@ -768,6 +926,7 @@ export class GameEngine {
       player: this.player,
       records: this.records,
       firewalls: this.firewalls,
+      lanes: this.lanes,
       packets: this.packets,
       particles: this.particles,
       popups: this.popups,

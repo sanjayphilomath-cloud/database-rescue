@@ -35,6 +35,8 @@ const engine = new GameEngine({
     level,
     totalLevels = 2,
     levelName = "",
+    rescuedCount = 0,
+    targetRescues = null,
     score,
     combo = 0,
     multiplier = 1,
@@ -43,7 +45,10 @@ const engine = new GameEngine({
     timeLeft = 60,
     activeTarget = null,
   }) => {
-    hudLevel.textContent = levelName ? `${level}/${totalLevels} · ${levelName}` : String(level);
+    const quota = targetRescues ? ` [${rescuedCount}/${targetRescues}]` : "";
+    hudLevel.textContent = levelName
+      ? `${level}/${totalLevels} · ${levelName}${quota}`
+      : String(level);
     hudScore.textContent = String(score);
     hudCombo.textContent = `x${multiplier} (${combo})`;
     hudCombo.className = combo >= 3 ? "status-valid" : "";
@@ -89,9 +94,10 @@ const engine = new GameEngine({
         overlay.classList.remove("hidden");
         break;
       case STATES.LEVEL_2_INTRO:
-        overlayTitle.textContent = "Level 2: Sector 02";
-        overlaySubtitle.textContent = "Firewall density increased. Press Enter to deploy.";
-        btnStart.textContent = "Begin Level 2";
+        overlayTitle.textContent = "Level 2: Shifting Core";
+        overlaySubtitle.textContent =
+          "50s countdown. Watch out for moving walls, cycling gates, energy lanes, faster spawns, and look-alike DECOY prompts! Restore 8 valid records.";
+        btnStart.textContent = "Enter Shifting Core";
         overlay.classList.remove("hidden");
         break;
       case STATES.PAUSED:

@@ -47,6 +47,7 @@ export class Renderer {
       player,
       records = [],
       firewalls = [],
+      lanes = [],
       packets = [],
       particles = [],
       popups = [],
@@ -102,20 +103,87 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // Firewall barrier nodes (box collision obstacles)
-    ctx.save();
-    ctx.shadowColor = "#ffb020";
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = "rgba(255, 176, 32, 0.25)";
-    ctx.strokeStyle = "#ffb020";
-    ctx.lineWidth = 2;
+    // Shifting Core energy lanes (flowing directional guides)
+    for (const lane of lanes) {
+      if (lane.axis !== "x") continue;
+      const cy = height * lane.ratio;
+      const top = cy - lane.height / 2;
+      ctx.save();
+      ctx.fillStyle = "rgba(0, 229, 255, 0.035)";
+      ctx.fillRect(0, top, width, lane.height);
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([12, 16]);
+      ctx.lineDashOffset = -lane.dir * time * 42;
+      ctx.beginPath();
+      ctx.moveTo(0, top);
+      ctx.lineTo(width, top);
+      ctx.moveTo(0, top + lane.height);
+      ctx.lineTo(width, top + lane.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Subtle directional lane chevrons
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.12)";
+      ctx.lineWidth = 1.5;
+      const spacing = 120;
+      const offset = ((lane.dir * time * 45) % spacing + spacing) % spacing;
+      for (let x = offset - spacing; x < width + spacing; x += spacing) {
+        const arrow = lane.dir * 8;
+        ctx.beginPath();
+        ctx.moveTo(x - arrow, cy - 8);
+        ctx.lineTo(x, cy);
+        ctx.lineTo(x - arrow, cy + 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Firewall barrier nodes & cycling lane gates
     for (const fw of firewalls) {
       const rx = fw.x - fw.width / 2;
       const ry = fw.y - fw.height / 2;
-      ctx.fillRect(rx, ry, fw.width, fw.height);
-      ctx.strokeRect(rx, ry, fw.width, fw.height);
+      const isGate = fw.kind === "gate";
+      ctx.save();
+      if (isGate && fw.isOpen) {
+        ctx.strokeStyle = "rgba(0, 229, 255, 0.35)";
+        ctx.fillStyle = "rgba(0, 229, 255, 0.05)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 5]);
+        ctx.fillRect(rx, ry, fw.width, fw.height);
+        ctx.strokeRect(rx, ry, fw.width, fw.height);
+      } else {
+        const barColor = isGate ? "#ff5c8a" : "#ffb020";
+        ctx.shadowColor = barColor;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = isGate ? "rgba(255, 92, 138, 0.28)" : "rgba(255, 176, 32, 0.25)";
+        ctx.strokeStyle = barColor;
+        ctx.lineWidth = 2;
+        ctx.fillRect(rx, ry, fw.width, fw.height);
+        ctx.strokeRect(rx, ry, fw.width, fw.height);
+
+        // Moving wall / gate stripe accents
+        if (isGate || fw.amp) {
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = isGate ? "rgba(255, 153, 179, 0.5)" : "rgba(255, 210, 120, 0.45)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          if (fw.height > fw.width) {
+            for (let y = ry + 10; y < ry + fw.height - 6; y += 14) {
+              ctx.moveTo(rx + 4, y);
+              ctx.lineTo(rx + fw.width - 4, y + 6);
+            }
+          } else {
+            for (let x = rx + 10; x < rx + fw.width - 6; x += 14) {
+              ctx.moveTo(x, ry + 4);
+              ctx.lineTo(x + 6, ry + fw.height - 4);
+            }
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
     }
-    ctx.restore();
 
     // Packet projectiles
     ctx.save();
@@ -258,13 +326,18 @@ export class Renderer {
       }
       ctx.restore();
 
-      // Label / typing prompt with matched prefix highlighting
+      // Label / typing prompt with matched prefix highlighting & decoy glitch shimmer
       const basePrompt = record.prompt || record.label;
       const promptText = isCorrupt ? `!${basePrompt}` : basePrompt;
       const labelY = record.y - record.radius - (isTargeted ? 18 : 10);
+      const glitchJitterX =
+        record.decoy && Math.sin(time * 18 + record.x * 0.1) > 0.72
+          ? (Math.sin(time * 73) > 0 ? 2 : -2)
+          : 0;
+      const labelX = record.x + glitchJitterX;
       if (isTargeted && typingBuffer.length > 0) {
         const totalW = ctx.measureText(promptText).width;
-        const startX = record.x - totalW / 2;
+        const startX = labelX - totalW / 2;
         const matchLen = Math.min(typingBuffer.length, promptText.length);
         const matched = promptText.slice(0, matchLen);
         const rest = promptText.slice(matchLen);
@@ -276,7 +349,7 @@ export class Renderer {
         ctx.textAlign = "center";
       } else {
         ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
-        ctx.fillText(promptText, record.x, labelY);
+        ctx.fillText(promptText, labelX, labelY);
       }
 
       // Calibration Sector role sub-badges (RESTORE vs. PURGE)
@@ -291,6 +364,14 @@ export class Renderer {
           record.x,
           record.y + record.radius + 8
         );
+        ctx.restore();
+      } else if (record.decoy) {
+        ctx.save();
+        ctx.font = 'bold 8px ui-monospace, "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = "rgba(255, 153, 179, 0.82)";
+        ctx.fillText("DECOY", record.x, record.y + record.radius + 7);
         ctx.restore();
       }
     }
