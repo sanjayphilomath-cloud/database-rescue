@@ -282,23 +282,41 @@ export class GameEngine {
       label = pool[Math.floor(Math.random() * pool.length)];
     }
 
-    // Spawn along one of the active lanes if present, else random inner edge
+    // Spawn along one of the active lanes if present, rejecting unfair overlaps
     const lane = this.lanes.length > 0 ? this.lanes[Math.floor(Math.random() * this.lanes.length)] : null;
     const radius = isCorrupted ? 18 : 16;
-    let x;
-    let y;
-    let vx;
-    let vy;
+    let x = radius + 40;
+    let y = radius + 120;
+    let vx = 0;
+    let vy = 0;
+
+    for (let attempt = 0; attempt < 12; attempt++) {
+      let candX;
+      let candY;
+      if (lane && lane.axis === "x") {
+        candX = lane.dir > 0 ? radius + 24 : this.width - radius - 24;
+        candY = Math.max(radius + 96, Math.min(this.height - radius - 64, this.height * lane.ratio));
+      } else {
+        candX = radius + 40 + Math.random() * Math.max(40, this.width - 120);
+        candY = radius + 110 + Math.random() * Math.max(40, this.height - 200);
+      }
+
+      const probe = { x: candX, y: candY, radius: radius + 14 };
+      const hitsRecord = active.some((r) => circlesOverlap(probe, r));
+      const hitsWall = this.firewalls.some((fw) => !fw.isOpen && circleRectOverlap(probe, fw));
+      const nearPlayer = Math.hypot(candX - this.player.x, candY - this.player.y) < 90;
+
+      x = candX;
+      y = candY;
+      if (!hitsRecord && !hitsWall && !nearPlayer) break;
+    }
+
     if (lane && lane.axis === "x") {
-      x = lane.dir > 0 ? radius + 24 : this.width - radius - 24;
-      y = Math.max(radius + 96, Math.min(this.height - radius - 64, this.height * lane.ratio));
-      vx = lane.dir * (48 + Math.random() * 28);
-      vy = (Math.random() - 0.5) * 32;
+      vx = lane.dir * (44 + Math.random() * 24);
+      vy = (Math.random() - 0.5) * 28;
     } else {
-      x = radius + 40 + Math.random() * Math.max(40, this.width - 120);
-      y = radius + 110 + Math.random() * Math.max(40, this.height - 200);
-      vx = (Math.random() - 0.5) * 80;
-      vy = (Math.random() - 0.5) * 80;
+      vx = (Math.random() - 0.5) * 72;
+      vy = (Math.random() - 0.5) * 72;
     }
 
     const record = createRecord({
@@ -565,6 +583,9 @@ export class GameEngine {
     this.totalRestored += 1;
     this.combo += 1;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    if (this.state === STATES.PLAYING_L2) {
+      this.timeLeft = Math.min(this.levelDuration, this.timeLeft + 1.5);
+    }
     const mult = this.getComboMultiplier();
     const gain = 100 * mult;
     this.score += gain;
@@ -599,6 +620,9 @@ export class GameEngine {
     this.totalPurged += 1;
     this.combo += 1;
     if (this.combo > this.maxCombo) this.maxCombo = this.combo;
+    if (this.state === STATES.PLAYING_L2) {
+      this.timeLeft = Math.min(this.levelDuration, this.timeLeft + 1.0);
+    }
     const mult = this.getComboMultiplier();
     const gain = 75 * mult;
     this.score += gain;
@@ -894,9 +918,15 @@ export class GameEngine {
               );
               return;
             }
-            const level = getLevel(this.levelIndex);
-            this.player.x = level.spawn.x;
-            this.player.y = level.spawn.y;
+            // Directional collision knockback instead of jarring spawn teleport
+            const kdx = this.player.x - record.x;
+            const kdy = this.player.y - record.y;
+            const kdist = Math.hypot(kdx, kdy) || 1;
+            const knock = 72;
+            this.player.x = Math.max(half, Math.min(this.width - half, this.player.x + (kdx / kdist) * knock));
+            this.player.y = Math.max(half, Math.min(this.height - half, this.player.y + (kdy / kdist) * knock));
+            record.vx = -(kdx / kdist) * Math.max(40, Math.hypot(record.vx, record.vy));
+            record.vy = -(kdy / kdist) * Math.max(40, Math.hypot(record.vx, record.vy));
           }
         } else {
           this.restoreRecord(record);
