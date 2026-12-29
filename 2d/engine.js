@@ -96,6 +96,7 @@ export class GameEngine {
   resetRunState() {
     this.score = 0;
     this.combo = 0;
+    this.audio?.stopComboHum?.();
     this.maxCombo = 0;
     this.totalRestored = 0;
     this.totalPurged = 0;
@@ -196,6 +197,11 @@ export class GameEngine {
 
   setState(nextState) {
     this.state = nextState;
+    if (!this.isPlaying()) {
+      this.audio?.stopComboHum?.();
+    } else {
+      this.audio?.updateComboHum?.(this.combo);
+    }
     this.onStateChange(nextState, this.getStats());
   }
 
@@ -473,7 +479,7 @@ export class GameEngine {
       this.correctKeystrokes += 1;
       this.typingBuffer = candidate;
       this.targetRecordId = match.id;
-      this.audio?.playTone(isPurge ? 520 : 760, 0.03, "square");
+      this.audio?.playKeyClick?.(isPurge);
       this.spawnSparks(match.x, match.y, {
         count: 6,
         color: isPurge ? "#ffb020" : "#00e5ff",
@@ -529,13 +535,14 @@ export class GameEngine {
   applyPenalty({ scoreLoss = 0, integrityLoss = 0, message = "PENALTY", reason = "" }) {
     this.score = Math.max(0, this.score - scoreLoss);
     this.combo = 0;
+    this.audio?.stopComboHum?.();
     this.systemIntegrity = Math.max(0, this.systemIntegrity - integrityLoss);
     this.flashTimer = 0.28;
     this.flashColor = "#ff3b6b";
     this.shakeTimer = 0.2;
     this.feedbackText = message;
     this.feedbackTimer = 1.1;
-    this.audio?.playTone(170, 0.14, "sawtooth");
+    this.audio?.playCorruptionAlarm?.();
     this.emitHud();
 
     if (this.systemIntegrity <= 0) {
@@ -580,7 +587,8 @@ export class GameEngine {
       mult > 1 ? `+${gain} x${mult} RESTORED` : `+${gain} RESTORED`,
       "#00ff9d"
     );
-    this.audio?.playTone(880, 0.1, "triangle");
+    this.audio?.playRestoreChime?.(this.combo);
+    this.audio?.updateComboHum?.(this.combo);
     this.clearTypingBuffer();
     this.emitHud();
   }
@@ -606,6 +614,7 @@ export class GameEngine {
       "#ffb020"
     );
     this.audio?.playTone(420, 0.11, "sawtooth");
+    this.audio?.updateComboHum?.(this.combo);
     this.clearTypingBuffer();
     this.emitHud();
   }
@@ -875,7 +884,8 @@ export class GameEngine {
             this.flashTimer = 0.25;
             this.flashColor = "#ff3b6b";
             this.shakeTimer = 0.22;
-            this.audio?.playTone(180, 0.16, "sawtooth");
+            this.audio?.playCorruptionAlarm?.();
+            this.audio?.stopComboHum?.();
             this.emitHud();
 
             if (this.lives <= 0) {
