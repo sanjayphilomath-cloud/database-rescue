@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Database Rescue</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <div class="hud-item">Level: <span id="hud-level">1</span></div>
+      <div class="hud-item">Score: <span id="hud-score">0</span></div>
+      <div class="hud-item">Lives: <span id="hud-lives">3</span></div>
+      <button id="btn-mute" type="button" aria-label="Toggle Sound">🔊 Sound On</button>
+    </header>
+
+    <main id="game-container">
+      <canvas id="game-canvas" width="800" height="500"></canvas>
+
+      <div id="overlay" class="overlay">
+        <h1 id="overlay-title">Database Rescue</h1>
+        <p id="overlay-subtitle">Press Start or Enter to begin</p>
+        <button id="btn-start" type="button">Start Game</button>
+      </div>
+    </main>
+
+    <footer id="controls-hint">
+      Controls: Arrow Keys / WASD to move &middot; Space to interact &middot; P / Esc to pause
+    </footer>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>

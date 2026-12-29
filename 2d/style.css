@@ -1,0 +1,124 @@
+:root {
+  --bg: #0b1020;
+  --panel: #131b33;
+  --border: #26345c;
+  --text: #e6ecff;
+  --muted: #8fa1d1;
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+#app {
+  width: min(96vw, 840px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.95rem;
+}
+
+.hud-item span {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #061224;
+  transition: background 0.15s ease;
+}
+
+button:hover {
+  background: var(--accent-hover);
+}
+
+#btn-mute {
+  background: #1f2b4d;
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+
+#btn-mute:hover {
+  background: #2b3b66;
+}
+
+#game-container {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  background: #070b16;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(7, 11, 22, 0.78);
+  text-align: center;
+  padding: 24px;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+#overlay-title {
+  font-size: 2rem;
+  letter-spacing: 0.04em;
+}
+
+#overlay-subtitle {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+#controls-hint {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
