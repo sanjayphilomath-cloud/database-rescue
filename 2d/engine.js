@@ -83,6 +83,7 @@ export class GameEngine {
     this.rescuedCount = 0;
     this.spawnTimer = 0;
     this.nextRecordSeq = 1;
+    this.lastRestartAt = 0;
     this.time = 0;
     this.typingBuffer = "";
     this.targetRecordId = null;
@@ -126,10 +127,17 @@ export class GameEngine {
 
   /** Instant restart straight into active Level 1 play (skips intro screen) */
   restart() {
+    const now = performance.now();
+    if (now - this.lastRestartAt < 180) return;
+    this.lastRestartAt = now;
     this.resetRunState();
     this.setState(STATES.PLAYING_L1);
     this.emitHud();
     this.audio?.playTone(620, 0.08, "triangle");
+  }
+
+  clearKeys() {
+    this.keys.clear();
   }
 
   failRun(reason) {
@@ -188,11 +196,22 @@ export class GameEngine {
   }
 
   setBounds(width, height) {
-    this.width = width;
-    this.height = height;
+    this.width = Math.max(120, width);
+    this.height = Math.max(120, height);
     const half = this.player.size / 2;
     this.player.x = Math.max(half, Math.min(this.width - half, this.player.x));
     this.player.y = Math.max(half, Math.min(this.height - half, this.player.y));
+
+    for (const record of this.records) {
+      record.x = Math.max(record.radius, Math.min(this.width - record.radius, record.x));
+      record.y = Math.max(record.radius, Math.min(this.height - record.radius, record.y));
+    }
+    for (const fw of this.firewalls) {
+      fw.baseX = Math.max(fw.width / 2 + 8, Math.min(this.width - fw.width / 2 - 8, fw.baseX ?? fw.x));
+      fw.baseY = Math.max(fw.height / 2 + 84, Math.min(this.height - fw.height / 2 - 56, fw.baseY ?? fw.y));
+      fw.x = Math.max(fw.width / 2 + 8, Math.min(this.width - fw.width / 2 - 8, fw.x));
+      fw.y = Math.max(fw.height / 2 + 84, Math.min(this.height - fw.height / 2 - 56, fw.y));
+    }
   }
 
   setState(nextState) {
@@ -763,6 +782,17 @@ export class GameEngine {
       pop.vy *= 0.96;
       pop.life -= dt;
       if (pop.life <= 0) this.popups.splice(i, 1);
+    }
+
+    // Cap transient arrays to prevent unbounded memory growth
+    if (this.particles.length > 120) this.particles.splice(0, this.particles.length - 120);
+    if (this.fxRings.length > 24) this.fxRings.splice(0, this.fxRings.length - 24);
+    if (this.popups.length > 24) this.popups.splice(0, this.popups.length - 24);
+    if (this.packets.length > 20) this.packets.splice(0, this.packets.length - 20);
+    if (this.records.length > 24) {
+      this.records = this.records.filter(
+        (r) => r.state !== RECORD_STATES.RESCUED && r.state !== RECORD_STATES.DESTROYED
+      );
     }
 
     if (this.invulnTimer > 0) {

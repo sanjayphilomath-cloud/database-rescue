@@ -177,6 +177,26 @@ function handleResize() {
 window.addEventListener("resize", handleResize);
 handleResize();
 
+function handleBlur() {
+  engine.clearKeys();
+  if (engine.isPlaying()) {
+    engine.togglePause();
+  }
+}
+
+window.addEventListener("blur", handleBlur);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) handleBlur();
+});
+
+let isComposing = false;
+window.addEventListener("compositionstart", () => {
+  isComposing = true;
+});
+window.addEventListener("compositionend", () => {
+  isComposing = false;
+});
+
 function handlePrimaryAction() {
   audio.unlock();
   if (engine.state === STATES.PAUSED) {
@@ -211,6 +231,10 @@ btnMute.addEventListener("click", () => {
 engine.emitHud();
 
 window.addEventListener("keydown", (event) => {
+  if (isComposing || event.isComposing || event.key === "Process" || event.keyCode === 229) {
+    return;
+  }
+
   if (
     (event.key === "r" || event.key === "R") &&
     !event.ctrlKey &&
