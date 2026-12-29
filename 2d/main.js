@@ -364,6 +364,16 @@ window.addEventListener("keydown", (event) => {
       }
       return;
     }
+    if (
+      (event.code === "KeyW" || event.code === "KeyA" || event.code === "KeyS" || event.code === "KeyD") &&
+      engine.typingBuffer.length === 0 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      engine.setKey(event.code, true);
+      return;
+    }
     if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       engine.handleTypingKey(event.key);
       return;
