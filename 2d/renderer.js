@@ -70,8 +70,22 @@ export class Renderer {
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
-    // Background
+    // Background + subtle radial terminal glow
     ctx.fillStyle = THEME.bg;
+    ctx.fillRect(0, 0, width, height);
+
+    const bgGrad = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.5,
+      Math.min(width, height) * 0.08,
+      width * 0.5,
+      height * 0.5,
+      Math.max(width, height) * 0.72
+    );
+    bgGrad.addColorStop(0, "rgba(0, 229, 255, 0.055)");
+    bgGrad.addColorStop(0.6, "rgba(8, 20, 42, 0.03)");
+    bgGrad.addColorStop(1, "rgba(0, 0, 0, 0.42)");
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
     // Dual-scale cyber grid
@@ -185,12 +199,27 @@ export class Renderer {
       ctx.restore();
     }
 
-    // Packet projectiles
+    // Packet projectiles with glowing comet trails
     ctx.save();
-    ctx.shadowColor = THEME.player;
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = THEME.playerBorder;
     for (const p of packets) {
+      const speed = Math.hypot(p.vx, p.vy) || 1;
+      const tx = p.x - (p.vx / speed) * 18;
+      const ty = p.y - (p.vy / speed) * 18;
+
+      const trail = ctx.createLinearGradient(tx, ty, p.x, p.y);
+      trail.addColorStop(0, "rgba(0, 229, 255, 0)");
+      trail.addColorStop(1, "rgba(0, 229, 255, 0.85)");
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = p.radius * 1.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+
+      ctx.shadowColor = THEME.player;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = THEME.playerBorder;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.fill();
@@ -460,16 +489,40 @@ export class Renderer {
       ctx.restore();
     }
 
-    // Player
+    // Player (cyber-drone cursor with corner brackets and glowing core)
     ctx.save();
-    ctx.shadowColor = THEME.player;
-    ctx.shadowBlur = 14;
     const half = player.size / 2;
-    ctx.fillStyle = THEME.player;
-    ctx.fillRect(player.x - half, player.y - half, player.size, player.size);
-    ctx.strokeStyle = THEME.playerBorder;
+    const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+    ctx.translate(player.x, player.y);
+
+    // Outer ambient ring
+    ctx.strokeStyle = `rgba(0, 229, 255, ${0.2 + pulse * 0.2})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, half + 6 + pulse * 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Main chassis
+    ctx.shadowColor = THEME.player;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = "rgba(0, 229, 255, 0.22)";
+    ctx.strokeStyle = THEME.player;
     ctx.lineWidth = 2;
-    ctx.strokeRect(player.x - half, player.y - half, player.size, player.size);
+    ctx.beginPath();
+    ctx.moveTo(0, -half);
+    ctx.lineTo(half, 0);
+    ctx.lineTo(0, half);
+    ctx.lineTo(-half, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright core
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = THEME.playerBorder;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
 
     ctx.restore(); // end shake transform

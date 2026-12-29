@@ -225,7 +225,8 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  background: rgba(7, 11, 22, 0.78);
+  background: radial-gradient(circle at center, rgba(10, 22, 44, 0.82) 0%, rgba(3, 6, 12, 0.92) 100%);
+  backdrop-filter: blur(10px);
   text-align: center;
   padding: 24px;
 }
@@ -235,8 +236,10 @@ button:focus-visible {
 }
 
 #overlay-title {
-  font-size: 2rem;
-  letter-spacing: 0.04em;
+  font-size: 2.15rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-shadow: 0 0 18px var(--accent-glow);
 }
 
 #overlay-subtitle {
