@@ -51,8 +51,12 @@ export class GameEngine {
     this.previousPlayingState = STATES.PLAYING_L1;
     this.levelIndex = 0;
     this.score = 0;
+    this.combo = 0;
     this.lives = 3;
     this.systemIntegrity = 100;
+    this.levelDuration = 60;
+    this.timeLeft = 60;
+    this.lastHudSecond = 60;
     this.invulnTimer = 0;
     this.flashTimer = 0;
     this.flashColor = "#ff3b6b";
@@ -79,6 +83,7 @@ export class GameEngine {
 
   start() {
     this.score = 0;
+    this.combo = 0;
     this.lives = 3;
     this.systemIntegrity = 100;
     this.levelIndex = 0;
@@ -135,10 +140,21 @@ export class GameEngine {
 
   loadLevel(index) {
     const level = getLevel(index);
-    this.player.x = level.spawn.x;
-    this.player.y = level.spawn.y;
-    this.records = level.records.map((record) => ({ ...record }));
-    this.firewalls = (level.firewalls ?? []).map((fw) => ({ ...fw }));
+    this.player.x = Math.max(40, Math.min(this.width - 40, level.spawn.x));
+    this.player.y = Math.max(96, Math.min(this.height - 60, level.spawn.y));
+    this.records = level.records.map((record) => ({
+      ...record,
+      x: Math.max(record.radius + 20, Math.min(this.width - record.radius - 20, record.x)),
+      y: Math.max(record.radius + 110, Math.min(this.height - record.radius - 70, record.y)),
+    }));
+    this.firewalls = (level.firewalls ?? []).map((fw) => ({
+      ...fw,
+      x: Math.max(fw.width / 2 + 12, Math.min(this.width - fw.width / 2 - 12, fw.x)),
+      y: Math.max(fw.height / 2 + 96, Math.min(this.height - fw.height / 2 - 64, fw.y)),
+    }));
+    this.levelDuration = level.duration ?? (index === 0 ? 75 : 75);
+    this.timeLeft = this.levelDuration;
+    this.lastHudSecond = Math.ceil(this.timeLeft);
     this.packets = [];
     this.particles = [];
     this.popups = [];
@@ -236,6 +252,28 @@ export class GameEngine {
   clearTypingBuffer() {
     this.typingBuffer = "";
     this.targetRecordId = null;
+    this.emitHud();
+  }
+
+  getComboMultiplier() {
+    return 1 + Math.floor(this.combo / 3);
+  }
+
+  getActiveTargetInfo() {
+    if (!this.targetRecordId) return null;
+    const record = this.records.find(
+      (r) =>
+        r.id === this.targetRecordId &&
+        r.state !== RECORD_STATES.RESCUED &&
+        r.state !== RECORD_STATES.DESTROYED
+    );
+    if (!record) return null;
+    const base = record.prompt || record.label;
+    return {
+      id: record.id,
+      label: record.isCorrupted ? `!${base}` : base,
+      isCorrupted: record.isCorrupted,
+    };
   }
 
   handleTypingKey(key) {
@@ -253,6 +291,7 @@ export class GameEngine {
       if (this.typingBuffer.length > 0) {
         this.typingBuffer = this.typingBuffer.slice(0, -1);
         this.updateTargetRecord();
+        this.emitHud();
         return true;
       }
       return false;
@@ -285,6 +324,7 @@ export class GameEngine {
         life: 0.28,
         size: 2.5,
       });
+      this.emitHud();
 
       const expectedPrompt = isPurge
         ? this.getPurgeCommand(match, candidate)
@@ -296,12 +336,13 @@ export class GameEngine {
             this.purgeRecord(match);
           } else {
             // Penalty for attempting to restore a corrupted record
+            const pen = getLevel(this.levelIndex).penalties?.corruptRestore ?? { score: 50, integrity: 20 };
             this.spawnGlitchBurst(match.x, match.y, { count: 16, color: "#ff3b6b" });
-            this.spawnPopup(match.x, match.y - 20, "-50 / -20% INT", "#ff3b6b");
+            this.spawnPopup(match.x, match.y - 20, `-${pen.score} / -${pen.integrity}% INT`, "#ff3b6b");
             this.applyPenalty({
-              scoreLoss: 50,
-              integrityLoss: 20,
-              message: "CORRUPT RESTORE! -50 PTS / -20% INT",
+              scoreLoss: pen.score,
+              integrityLoss: pen.integrity,
+              message: `CORRUPT RESTORE! -${pen.score} PTS / -${pen.integrity}% INT`,
             });
             this.clearTypingBuffer();
           }
@@ -313,19 +354,21 @@ export class GameEngine {
     }
 
     // Wrong keystroke penalty
+    const pen = getLevel(this.levelIndex).penalties?.wrongKey ?? { score: 10, integrity: 4 };
     const anchor = this.records.find((r) => r.id === this.targetRecordId) ?? this.player;
     this.spawnGlitchBurst(anchor.x, anchor.y, { count: 8, color: "#ff3b6b" });
-    this.spawnPopup(anchor.x, anchor.y - 22, "-10 / -4% INT", "#ff99b3");
+    this.spawnPopup(anchor.x, anchor.y - 22, `-${pen.score} / -${pen.integrity}% INT`, "#ff99b3");
     this.applyPenalty({
-      scoreLoss: 10,
-      integrityLoss: 4,
-      message: "WRONG KEY! -10 PTS / -4% INT",
+      scoreLoss: pen.score,
+      integrityLoss: pen.integrity,
+      message: `WRONG KEY! -${pen.score} PTS / -${pen.integrity}% INT`,
     });
     return false;
   }
 
   applyPenalty({ scoreLoss = 0, integrityLoss = 0, message = "PENALTY" }) {
     this.score = Math.max(0, this.score - scoreLoss);
+    this.combo = 0;
     this.systemIntegrity = Math.max(0, this.systemIntegrity - integrityLoss);
     this.flashTimer = 0.28;
     this.flashColor = "#ff3b6b";
@@ -351,7 +394,10 @@ export class GameEngine {
   restoreRecord(record) {
     record.state = RECORD_STATES.RESCUED;
     record.integrity = 100;
-    this.score += 100;
+    this.combo += 1;
+    const mult = this.getComboMultiplier();
+    const gain = 100 * mult;
+    this.score += gain;
     this.spawnSparks(record.x, record.y, {
       count: 16,
       color: "#00ff9d",
@@ -365,7 +411,12 @@ export class GameEngine {
       color: "#00ff9d",
       life: 0.35,
     });
-    this.spawnPopup(record.x, record.y - 18, "+100 RESTORED", "#00ff9d");
+    this.spawnPopup(
+      record.x,
+      record.y - 18,
+      mult > 1 ? `+${gain} x${mult} RESTORED` : `+${gain} RESTORED`,
+      "#00ff9d"
+    );
     this.audio?.playTone(880, 0.1, "triangle");
     this.clearTypingBuffer();
     this.emitHud();
@@ -374,13 +425,21 @@ export class GameEngine {
   purgeRecord(record) {
     record.state = RECORD_STATES.DESTROYED;
     record.integrity = 0;
-    this.score += 75;
+    this.combo += 1;
+    const mult = this.getComboMultiplier();
+    const gain = 75 * mult;
+    this.score += gain;
     this.spawnGlitchBurst(record.x, record.y, {
       count: 18,
       color: "#ff3b6b",
       altColor: "#ffb020",
     });
-    this.spawnPopup(record.x, record.y - 18, "+75 PURGED", "#ffb020");
+    this.spawnPopup(
+      record.x,
+      record.y - 18,
+      mult > 1 ? `+${gain} x${mult} PURGED` : `+${gain} PURGED`,
+      "#ffb020"
+    );
     this.audio?.playTone(420, 0.11, "sawtooth");
     this.clearTypingBuffer();
     this.emitHud();
@@ -429,6 +488,20 @@ export class GameEngine {
     }
 
     this.time += dt;
+    this.timeLeft = Math.max(0, this.timeLeft - dt);
+    const currentSecond = Math.ceil(this.timeLeft);
+    if (currentSecond !== this.lastHudSecond) {
+      this.lastHudSecond = currentSecond;
+      this.emitHud();
+    }
+    if (this.timeLeft <= 0) {
+      this.feedbackText = "TIME EXPIRED!";
+      this.feedbackTimer = 1.4;
+      this.audio?.playTone(150, 0.25, "sawtooth");
+      this.emitHud();
+      this.setState(STATES.LOSE);
+      return;
+    }
 
     // Update particles
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -504,19 +577,21 @@ export class GameEngine {
 
       // Valid records slowly decay; expiring triggers a hard-difficulty penalty
       if (!record.isCorrupted) {
-        const decayRate = this.state === STATES.PLAYING_L2 ? 5.5 : 3.5;
+        const levelCfg = getLevel(this.levelIndex);
+        const decayRate = levelCfg.decayRate ?? (this.state === STATES.PLAYING_L2 ? 5.5 : 3.5);
         record.integrity = Math.max(0, record.integrity - decayRate * dt);
         if (record.integrity <= 0) {
           record.state = RECORD_STATES.DESTROYED;
           if (this.targetRecordId === record.id) {
             this.clearTypingBuffer();
           }
+          const pen = levelCfg.penalties?.expire ?? { score: 40, integrity: 15 };
           this.spawnGlitchBurst(record.x, record.y, { count: 16, color: "#ff3b6b" });
-          this.spawnPopup(record.x, record.y - 18, "-40 EXPIRED", "#ff3b6b");
+          this.spawnPopup(record.x, record.y - 18, `-${pen.score} EXPIRED`, "#ff3b6b");
           this.applyPenalty({
-            scoreLoss: 40,
-            integrityLoss: 15,
-            message: `${record.label} EXPIRED! -40 PTS / -15% INT`,
+            scoreLoss: pen.score,
+            integrityLoss: pen.integrity,
+            message: `${record.label} EXPIRED! -${pen.score} PTS / -${pen.integrity}% INT`,
           });
           if (this.state === STATES.LOSE) return;
           continue;
@@ -554,6 +629,7 @@ export class GameEngine {
         if (record.isCorrupted) {
           if (this.invulnTimer <= 0) {
             this.lives -= 1;
+            this.combo = 0;
             this.invulnTimer = 1.2;
             this.spawnGlitchBurst(this.player.x, this.player.y, { count: 18, color: "#ff3b6b" });
             this.spawnPopup(this.player.x, this.player.y - 24, "-1 LIFE", "#ff3b6b");
@@ -657,19 +733,32 @@ export class GameEngine {
   }
 
   emitHud() {
+    const level = getLevel(this.levelIndex);
     this.onHudUpdate({
       level: this.levelIndex + 1,
+      totalLevels: LEVELS.length,
+      levelName: level.name,
       score: this.score,
+      combo: this.combo,
+      multiplier: this.getComboMultiplier(),
+      integrity: Math.round(this.systemIntegrity),
       lives: this.lives,
+      timeLeft: Math.ceil(this.timeLeft),
+      activeTarget: this.getActiveTargetInfo(),
     });
   }
 
   getSnapshot() {
+    const level = getLevel(this.levelIndex);
     return {
       width: this.width,
       height: this.height,
       state: this.state,
       level: this.levelIndex + 1,
+      levelName: level.name,
+      calibration: Boolean(level.calibration),
+      combo: this.combo,
+      timeLeft: this.timeLeft,
       systemIntegrity: this.systemIntegrity,
       flashTimer: this.flashTimer,
       flashColor: this.flashColor,

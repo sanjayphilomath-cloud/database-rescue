@@ -5,12 +5,25 @@ import { AudioManager } from "./audio.js";
 const canvas = document.getElementById("game-canvas");
 const hudLevel = document.getElementById("hud-level");
 const hudScore = document.getElementById("hud-score");
+const hudCombo = document.getElementById("hud-combo");
+const hudIntegrity = document.getElementById("hud-integrity");
+const hudIntegrityBar = document.getElementById("hud-integrity-bar");
 const hudLives = document.getElementById("hud-lives");
+const hudTimer = document.getElementById("hud-timer");
+const hudTarget = document.getElementById("hud-target");
 const overlay = document.getElementById("overlay");
 const overlayTitle = document.getElementById("overlay-title");
 const overlaySubtitle = document.getElementById("overlay-subtitle");
 const btnStart = document.getElementById("btn-start");
+const btnRestart = document.getElementById("btn-restart");
 const btnMute = document.getElementById("btn-mute");
+
+function formatTimer(seconds) {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 const audio = new AudioManager();
 const renderer = new Renderer(canvas);
@@ -18,10 +31,49 @@ const engine = new GameEngine({
   width: renderer.width,
   height: renderer.height,
   audio,
-  onHudUpdate: ({ level, score, lives }) => {
-    hudLevel.textContent = String(level);
+  onHudUpdate: ({
+    level,
+    totalLevels = 2,
+    levelName = "",
+    score,
+    combo = 0,
+    multiplier = 1,
+    integrity = 100,
+    lives,
+    timeLeft = 60,
+    activeTarget = null,
+  }) => {
+    hudLevel.textContent = levelName ? `${level}/${totalLevels} · ${levelName}` : String(level);
     hudScore.textContent = String(score);
+    hudCombo.textContent = `x${multiplier} (${combo})`;
+    hudCombo.className = combo >= 3 ? "status-valid" : "";
+
+    hudIntegrity.textContent = `${integrity}%`;
+    hudIntegrityBar.style.width = `${Math.max(0, Math.min(100, integrity))}%`;
+    hudIntegrityBar.className = "hud-bar-fill";
+    if (integrity <= 30) {
+      hudIntegrity.className = "status-danger";
+      hudIntegrityBar.classList.add("danger");
+    } else if (integrity <= 60) {
+      hudIntegrity.className = "status-warn";
+      hudIntegrityBar.classList.add("warn");
+    } else {
+      hudIntegrity.className = "status-valid";
+    }
+
     hudLives.textContent = String(lives);
+    hudLives.className = lives <= 1 ? "status-danger" : "";
+
+    hudTimer.textContent = formatTimer(timeLeft);
+    hudTimer.className = timeLeft <= 10 ? "status-danger" : timeLeft <= 20 ? "status-warn" : "";
+
+    if (activeTarget) {
+      hudTarget.textContent = activeTarget.label;
+      hudTarget.className = activeTarget.isCorrupted ? "status-warn" : "status-valid";
+    } else {
+      hudTarget.textContent = "NONE";
+      hudTarget.className = "";
+    }
   },
   onStateChange: (state) => {
     switch (state) {
@@ -30,9 +82,10 @@ const engine = new GameEngine({
         overlay.classList.add("hidden");
         break;
       case STATES.LEVEL_1_INTRO:
-        overlayTitle.textContent = "Level 1: Sector 01";
-        overlaySubtitle.textContent = "Rescue all valid data nodes. Avoid corrupted blocks.";
-        btnStart.textContent = "Begin Level 1";
+        overlayTitle.textContent = "Level 1: Calibration Sector";
+        overlaySubtitle.textContent =
+          "Low-hazard zone. Type valid prompts (SELECT) to RESTORE. Prefix corrupted ones (!DROP / ?DROP / PURGE DROP) or press Tab to PURGE.";
+        btnStart.textContent = "Begin Calibration";
         overlay.classList.remove("hidden");
         break;
       case STATES.LEVEL_2_INTRO:
@@ -91,10 +144,18 @@ function handlePrimaryAction() {
 
 btnStart.addEventListener("click", handlePrimaryAction);
 
+btnRestart.addEventListener("click", () => {
+  audio.unlock();
+  engine.start();
+});
+
 btnMute.addEventListener("click", () => {
   const muted = audio.toggleMute();
   btnMute.textContent = muted ? "🔇 Sound Off" : "🔊 Sound On";
 });
+
+// Sync initial HUD values
+engine.emitHud();
 
 window.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !engine.isPlaying() && engine.state !== STATES.PAUSED) {
@@ -111,6 +172,11 @@ window.addEventListener("keydown", (event) => {
     if (event.key === "Backspace") {
       event.preventDefault();
       engine.handleTypingKey("Backspace");
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      engine.handleTypingKey("Tab");
       return;
     }
     if (event.key === " ") {

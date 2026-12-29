@@ -52,6 +52,8 @@ export class Renderer {
       popups = [],
       fxRings = [],
       time = 0,
+      calibration = false,
+      state = "",
       typingBuffer = "",
       targetRecordId = null,
       flashTimer = 0,
@@ -159,15 +161,16 @@ export class Renderer {
       const color = isCorrupt ? THEME.corrupt : THEME.valid;
       const border = isTargeted ? THEME.player : isCorrupt ? THEME.corruptBorder : THEME.validBorder;
 
-      // Subtle corruption pulse telegraph ring
+      // Subtle corruption pulse + dashed hazard telegraph ring
       if (isCorrupt) {
-        const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+        const pulse = 0.5 + 0.5 * Math.sin(time * (calibration ? 4.5 : 6));
         ctx.save();
-        ctx.globalAlpha = 0.18 + pulse * 0.25;
+        ctx.globalAlpha = (calibration ? 0.35 : 0.18) + pulse * 0.3;
         ctx.strokeStyle = THEME.corrupt;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = calibration ? 2 : 1.5;
+        if (calibration) ctx.setLineDash([5, 4]);
         ctx.beginPath();
-        ctx.arc(record.x, record.y, record.radius + 5 + pulse * 5, 0, Math.PI * 2);
+        ctx.arc(record.x, record.y, record.radius + 6 + pulse * 6, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
@@ -181,6 +184,27 @@ export class Renderer {
       ctx.fill();
       ctx.strokeStyle = border;
       ctx.lineWidth = isTargeted ? 3 : 2;
+      ctx.stroke();
+
+      // Inner glyph for instant shape-based distinction (valid check vs. corrupt X)
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#03060c";
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      if (isCorrupt) {
+        const g = Math.max(4, record.radius * 0.34);
+        ctx.moveTo(record.x - g, record.y - g);
+        ctx.lineTo(record.x + g, record.y + g);
+        ctx.moveTo(record.x + g, record.y - g);
+        ctx.lineTo(record.x - g, record.y + g);
+      } else {
+        const g = Math.max(4, record.radius * 0.36);
+        ctx.moveTo(record.x - g, record.y);
+        ctx.lineTo(record.x - g * 0.2, record.y + g * 0.75);
+        ctx.lineTo(record.x + g, record.y - g * 0.65);
+      }
       ctx.stroke();
 
       // Integrity arc telegraph for valid records
@@ -253,6 +277,21 @@ export class Renderer {
       } else {
         ctx.fillStyle = isTargeted ? THEME.playerBorder : border;
         ctx.fillText(promptText, record.x, labelY);
+      }
+
+      // Calibration Sector role sub-badges (RESTORE vs. PURGE)
+      if (calibration) {
+        ctx.save();
+        ctx.font = 'bold 9px ui-monospace, "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillStyle = isCorrupt ? "#ffb020" : "rgba(140, 255, 207, 0.85)";
+        ctx.fillText(
+          isCorrupt ? "CORRUPT · ! / ?" : "VALID · RESTORE",
+          record.x,
+          record.y + record.radius + 8
+        );
+        ctx.restore();
       }
     }
 
@@ -353,6 +392,28 @@ export class Renderer {
       ctx.restore();
     }
 
+    // Calibration Sector teaching legend strip
+    if (calibration && state === "playing_L1") {
+      const legendText = "[✓] VALID: Type prompt to RESTORE   |   [×] CORRUPT: Type !PROMPT / ?PROMPT / PURGE PROMPT (or Tab)";
+      ctx.save();
+      ctx.font = 'bold 11px ui-monospace, "Cascadia Code", Consolas, monospace';
+      const padX = 14;
+      const boxW = Math.min(width - 24, ctx.measureText(legendText).width + padX * 2);
+      const boxH = 26;
+      const boxX = (width - boxW) / 2;
+      const boxY = 68;
+      ctx.fillStyle = "rgba(8, 16, 30, 0.82)";
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.32)";
+      ctx.lineWidth = 1;
+      ctx.fillRect(boxX, boxY, boxW, boxH);
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.fillStyle = "#b8e6ff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(legendText, width / 2, boxY + boxH / 2);
+      ctx.restore();
+    }
+
     // Floating penalty feedback banner
     if (feedbackTimer > 0 && feedbackText) {
       ctx.save();
@@ -363,7 +424,7 @@ export class Renderer {
       ctx.fillStyle = THEME.corruptBorder;
       ctx.shadowColor = THEME.corrupt;
       ctx.shadowBlur = 10;
-      ctx.fillText(feedbackText, width / 2, 66);
+      ctx.fillText(feedbackText, width / 2, calibration && state === "playing_L1" ? 102 : 66);
       ctx.restore();
     }
   }

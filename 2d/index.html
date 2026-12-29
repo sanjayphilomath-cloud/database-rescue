@@ -9,10 +9,24 @@
 <body>
   <div id="app">
     <header id="hud">
-      <div class="hud-item">Level: <span id="hud-level">1</span></div>
-      <div class="hud-item">Score: <span id="hud-score">0</span></div>
-      <div class="hud-item">Lives: <span id="hud-lives">3</span></div>
-      <button id="btn-mute" type="button" aria-label="Toggle Sound">🔊 Sound On</button>
+      <div class="hud-group">
+        <div class="hud-item">Level: <span id="hud-level">1</span></div>
+        <div class="hud-item">Score: <span id="hud-score">0</span></div>
+        <div class="hud-item">Combo: <span id="hud-combo">x1 (0)</span></div>
+        <div class="hud-item hud-integrity-wrap">
+          Integrity: <span id="hud-integrity">100%</span>
+          <div class="hud-bar" aria-hidden="true">
+            <div id="hud-integrity-bar" class="hud-bar-fill"></div>
+          </div>
+        </div>
+        <div class="hud-item">Lives: <span id="hud-lives">3</span></div>
+        <div class="hud-item">Time: <span id="hud-timer">01:00</span></div>
+        <div class="hud-item hud-target-wrap">Target: <span id="hud-target">NONE</span></div>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-restart" type="button" aria-label="Restart Game">↻ Restart</button>
+        <button id="btn-mute" type="button" aria-label="Toggle Sound">🔊 Sound On</button>
+      </div>
     </header>
 
     <main id="game-container">
