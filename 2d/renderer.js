@@ -247,7 +247,17 @@ export class Renderer {
       ctx.shadowColor = isTargeted ? THEME.player : color;
       ctx.shadowBlur = isTargeted ? 22 : 14;
       ctx.beginPath();
-      ctx.arc(record.x, record.y, record.radius, 0, Math.PI * 2);
+      if (isCorrupt) {
+        // Diamond / rotated square silhouette for colorblind distinction
+        const d = record.radius * 1.18;
+        ctx.moveTo(record.x, record.y - d);
+        ctx.lineTo(record.x + d, record.y);
+        ctx.lineTo(record.x, record.y + d);
+        ctx.lineTo(record.x - d, record.y);
+        ctx.closePath();
+      } else {
+        ctx.arc(record.x, record.y, record.radius, 0, Math.PI * 2);
+      }
       ctx.fillStyle = color;
       ctx.fill();
       ctx.strokeStyle = border;

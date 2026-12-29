@@ -102,7 +102,8 @@ const engine = new GameEngine({
     hudTimer.className = timeLeft <= 10 ? "status-danger" : timeLeft <= 20 ? "status-warn" : "";
 
     if (activeTarget) {
-      hudTarget.textContent = activeTarget.label;
+      const icon = activeTarget.isCorrupted ? "◆ " : "● ";
+      hudTarget.textContent = `${icon}${activeTarget.label}`;
       hudTarget.className = activeTarget.isCorrupted ? "status-warn" : "status-valid";
     } else {
       hudTarget.textContent = "NONE";
@@ -115,6 +116,7 @@ const engine = new GameEngine({
       case STATES.PLAYING_L1:
       case STATES.PLAYING_L2:
         overlay.classList.add("hidden");
+        canvas.focus({ preventScroll: true });
         break;
       case STATES.LEVEL_1_INTRO:
         overlayTitle.textContent = "Level 1: Calibration Sector";
@@ -165,6 +167,9 @@ const engine = new GameEngine({
         btnStart.textContent = "Start Game";
         overlay.classList.remove("hidden");
         break;
+    }
+    if (!overlay.classList.contains("hidden")) {
+      requestAnimationFrame(() => btnStart.focus({ preventScroll: true }));
     }
   },
 });

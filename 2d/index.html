@@ -30,9 +30,9 @@
     </header>
 
     <main id="game-container">
-      <canvas id="game-canvas" width="800" height="500"></canvas>
+      <canvas id="game-canvas" width="800" height="500" tabindex="-1" aria-label="Database Rescue game board"></canvas>
 
-      <div id="overlay" class="overlay">
+      <div id="overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
         <h1 id="overlay-title">Database Rescue</h1>
         <p id="overlay-subtitle">Press Start or Enter to begin</p>
         <p id="overlay-reason" class="overlay-reason hidden"></p>
@@ -44,8 +44,13 @@
       </div>
     </main>
 
-    <footer id="controls-hint">
-      Controls: Arrow Keys / WASD to move &middot; Space to interact &middot; P / Esc to pause
+    <footer id="controls-hint" aria-label="Game controls">
+      <kbd>WASD</kbd>/<kbd>Arrows</kbd> Move &middot;
+      <kbd>Type</kbd> Restore <span aria-hidden="true">(●✓)</span> &middot;
+      <kbd>!Prompt</kbd>/<kbd>Tab</kbd> Purge <span aria-hidden="true">(◆✕)</span> &middot;
+      <kbd>Space</kbd> Pulse &middot;
+      <kbd>P</kbd> Pause &middot;
+      <kbd>R</kbd> Restart
     </footer>
   </div>
 
